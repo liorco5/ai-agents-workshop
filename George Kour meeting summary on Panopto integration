@@ -1,0 +1,116 @@
+# Meeting Summary — George Kour
+
+**Project:** LectureLab (working title)
+**Summary prepared:** 2026-12-08
+**Status:** Exploratory discussion — implementation approach not finalized.
+**Source:** The team's recollection of the meeting.
+
+## Main Focus
+
+Investigate whether and how our application can access Panopto
+content, and identify the additional value it could provide
+to students at our college.
+
+## 1. Panopto Integration Feasibility
+
+Before committing to an implementation, we need to investigate:
+
+- Whether Panopto provides suitable API access.
+- Whether this access involves additional costs.
+- Which permissions are required.
+- Whether the necessary access is available through the college.
+- Which information can actually be retrieved for our application.
+
+Access to Panopto content is currently a central feasibility question.
+
+## 2. Technical Research and Integration Experiment
+
+George recommended researching:
+
+- REST APIs.
+- MCP servers.
+
+We should build a small integration experiment or simulation
+demonstrating how our application could receive information
+from Panopto.
+
+The purpose is to investigate feasibility before developing
+the complete system.
+
+No decision has been made about whether or how MCP will be used.
+REST API access and MCP should be investigated without assuming
+that they are interchangeable or that both are required.
+
+## 3. Existing Capabilities and Project Differentiation
+
+According to the team's recollection, George noted that Panopto
+already offers functionality related to part of our idea.
+
+We therefore need to examine its existing capabilities and
+identify meaningful improvements for our target users.
+
+Potential areas of differentiation include:
+
+- Better alignment with the needs of students at our college.
+- Support for Hebrew lectures.
+- Handling lectures that combine Hebrew with English technical terms.
+
+The quality of Panopto's existing Hebrew support still needs
+to be tested. We have not established that it is inadequate.
+
+## 4. Possible Product Formats
+
+### Option A — Integration Within Panopto
+
+A plugin or integration that makes our functionality available
+within the lecture-viewing environment.
+
+### Option B — A Companion Application or Chrome Extension
+
+The student watches the lecture in Panopto while using our
+application alongside it.
+
+The companion interface would allow the student to ask questions
+during viewing, using the lecture and relevant course materials
+as context.
+
+These are alternatives to investigate, not finalized designs.
+
+## 5. Main Dependency and Fallback
+
+If suitable API access is available, we can investigate a direct
+integration.
+
+If it is unavailable or insufficient, alternative approaches
+may still exist, but we will need to reassess the implementation
+approach and possibly the project scope.
+
+No fallback approach has been selected.
+
+## Action Items
+
+- [ ] Investigate Panopto API availability and accessible information.
+- [ ] Check costs, permissions and college-provided access.
+- [ ] Research REST APIs and MCP servers.
+- [ ] Review Panopto's existing relevant features.
+- [ ] Test Hebrew and mixed Hebrew/English lecture support.
+- [ ] Build a small integration experiment or simulation.
+- [ ] Use the findings to assess the product format and scope.
+
+Task owners and deadlines have not yet been assigned.
+
+## Open Questions
+
+1. Can we obtain the access required for the proposed functionality?
+2. What information can we retrieve, and under which permissions?
+3. Are there additional costs?
+4. What useful functionality does Panopto already provide?
+5. Where can we demonstrate a meaningful improvement for students?
+6. Which product format is technically feasible?
+
+## Notes
+
+- This summary records the discussion; it does not independently
+  verify Panopto's capabilities, pricing or access policies.
+- “KPI” appeared once in the team's recording. Based on context,
+  it was interpreted as “API”.
