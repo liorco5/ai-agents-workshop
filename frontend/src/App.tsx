@@ -1,15 +1,14 @@
-import { useEffect, type ReactNode } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { Footer } from './components/layout/Footer';
-import { Navbar } from './components/layout/Navbar';
+import { useEffect } from 'react';
+import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { RoleGuard } from './components/routing/RoleGuard';
 import { AuthProvider } from './context/AuthContext';
+import { ToastProvider } from './context/ToastContext';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { AuthPage } from './pages/AuthPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { HomePage } from './pages/HomePage';
+import { ForbiddenPage } from './pages/ForbiddenPage';
 import { LandingPage } from './pages/LandingPage';
+import { NotFoundPage } from './pages/NotFoundPage';
 import { StudentPortalPage } from './pages/StudentPortalPage';
-import { SubmitDemandPage } from './pages/SubmitDemandPage';
 import { UnionCmsPage } from './pages/UnionCmsPage';
 
 function ScrollToTop() {
@@ -20,58 +19,79 @@ function ScrollToTop() {
   return null;
 }
 
-function AppShell({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex min-h-screen flex-col bg-[#F8F6F3] text-[#0F0F17]">
-      <Navbar />
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-7 sm:px-6 sm:py-9 lg:px-8">
-        {children}
-      </main>
-      <Footer />
-    </div>
-  );
-}
-
 export function App() {
   return (
-    <AuthProvider>
-      <BrowserRouter>
-        <ScrollToTop />
-        <Routes>
-          <Route path="/" element={<LandingPage />} />
-          <Route path="/login" element={<AuthPage initialMode="login" />} />
-          <Route path="/register" element={<AuthPage initialMode="register" />} />
-          <Route path="/portal" element={<StudentPortalPage />} />
-          <Route path="/union" element={<UnionCmsPage />} />
-          <Route path="/admin" element={<AdminDashboardPage />} />
-          <Route
-            path="/campaigns"
-            element={
-              <AppShell>
-                <HomePage />
-              </AppShell>
-            }
-          />
-          <Route
-            path="/submit"
-            element={
-              <AppShell>
-                <SubmitDemandPage />
-              </AppShell>
-            }
-          />
-          <Route
-            path="/dashboard"
-            element={
-              <AppShell>
-                <DashboardPage />
-              </AppShell>
-            }
-          />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </BrowserRouter>
-    </AuthProvider>
+    <ToastProvider>
+      <AuthProvider>
+        <BrowserRouter>
+          <ScrollToTop />
+          <Routes>
+            {/* 1. Public Area */}
+            <Route path="/" element={<LandingPage />} />
+            <Route path="/login" element={<AuthPage initialMode="login" />} />
+            <Route path="/register" element={<AuthPage initialMode="register" />} />
+
+            {/* 2. Student Portal — Role: student ONLY */}
+            <Route
+              path="/portal"
+              element={
+                <RoleGuard allowedRole="student">
+                  <StudentPortalPage />
+                </RoleGuard>
+              }
+            />
+            <Route
+              path="/portal/:section"
+              element={
+                <RoleGuard allowedRole="student">
+                  <StudentPortalPage />
+                </RoleGuard>
+              }
+            />
+
+            {/* 3. Union Manager CMS — Role: union_manager ONLY */}
+            <Route
+              path="/union"
+              element={
+                <RoleGuard allowedRole="union_manager">
+                  <UnionCmsPage />
+                </RoleGuard>
+              }
+            />
+            <Route
+              path="/union/:section"
+              element={
+                <RoleGuard allowedRole="union_manager">
+                  <UnionCmsPage />
+                </RoleGuard>
+              }
+            />
+
+            {/* 4. Super Admin Console — Role: super_admin ONLY */}
+            <Route
+              path="/admin"
+              element={
+                <RoleGuard allowedRole="super_admin">
+                  <AdminDashboardPage />
+                </RoleGuard>
+              }
+            />
+            <Route
+              path="/admin/:section"
+              element={
+                <RoleGuard allowedRole="super_admin">
+                  <AdminDashboardPage />
+                </RoleGuard>
+              }
+            />
+
+            {/* Dedicated Error Pages */}
+            <Route path="/403" element={<ForbiddenPage />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </BrowserRouter>
+      </AuthProvider>
+    </ToastProvider>
   );
 }
 

@@ -2,16 +2,18 @@ export type UserRole = 'student' | 'union_manager' | 'super_admin';
 
 export type CampaignStatus = 'Collecting Demand' | 'Qualified' | 'Researching';
 
-export type VoucherStatus = 'active' | 'redeemed' | 'expired';
+export type VoucherStatus = 'active' | 'redeemed' | 'revoked' | 'expired';
 
 export interface Campus {
   id: number;
   name: string;
+  code: string;
   primary_color: string;
   secondary_color: string;
   banner_title: string;
   banner_subtitle: string;
   banner_image_url: string | null;
+  is_active: boolean;
   created_at: string;
 }
 
@@ -23,6 +25,7 @@ export interface Student {
   campus_id: number | null;
   role: UserRole;
   is_verified: boolean;
+  is_active: boolean;
   created_at: string;
   campus_info: Campus | null;
 }
@@ -85,22 +88,25 @@ export interface StudentDashboardResponse {
 
 export interface Announcement {
   id: number;
+  campus_id: number;
+  author_id: number | null;
   title: string;
   body: string;
   tag: string;
   pinned: boolean;
   image_url: string | null;
-  campus_id: number;
   created_at: string;
+  updated_at: string | null;
 }
 
 export interface CampusEvent {
   id: number;
+  campus_id: number;
   title: string;
+  description: string;
   date_text: string;
   location: string;
   image_url: string | null;
-  campus_id: number;
   created_at: string;
 }
 
@@ -108,6 +114,7 @@ export interface Benefit {
   id: number;
   title: string;
   merchant_name: string;
+  category: string;
   discount_label: string;
   price: number;
   original_price: number;
@@ -115,6 +122,10 @@ export interface Benefit {
   image_url: string | null;
   campus_id: number | null;
   campus_name: string | null;
+  max_claims: number | null;
+  max_per_user: number;
+  claimed_count: number;
+  expires_at: string | null;
   is_active: boolean;
   created_at: string;
 }
@@ -123,6 +134,7 @@ export interface VoucherRedemption {
   id: number;
   user_id: number;
   student_name: string;
+  student_email: string;
   student_campus: string;
   benefit_id: number;
   benefit_title: string;
@@ -131,11 +143,14 @@ export interface VoucherRedemption {
   price: number;
   original_price: number;
   benefit_image_url: string | null;
+  expires_at: string | null;
   order_code: string;
   qr_token: string;
   status: VoucherStatus;
+  revoke_reason: string | null;
   created_at: string;
   redeemed_at: string | null;
+  redeemed_by_id: number | null;
 }
 
 export interface VoucherVerifyResponse {
@@ -144,12 +159,45 @@ export interface VoucherVerifyResponse {
   redemption: VoucherRedemption | null;
 }
 
+export interface CampusStatsItem {
+  campus_id: number;
+  campus_name: string;
+  code: string;
+  primary_color: string;
+  is_active: boolean;
+  student_count: number;
+  voucher_count: number;
+  redeemed_count: number;
+}
+
 export interface AdminOverview {
   total_users: number;
+  active_users: number;
   total_campuses: number;
+  active_campuses: number;
   total_campaigns: number;
   total_demands: number;
   total_benefits: number;
   total_redemptions: number;
   redeemed_vouchers: number;
+  revoked_vouchers: number;
+  campus_breakdown: CampusStatsItem[];
+}
+
+export interface AuditLogItem {
+  id: number;
+  actor_id: number | null;
+  actor_email: string;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  details: string;
+  created_at: string;
+}
+
+export interface AuditLogPage {
+  items: AuditLogItem[];
+  total: number;
+  page: number;
+  page_size: number;
 }

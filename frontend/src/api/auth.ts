@@ -43,3 +43,10 @@ export function logoutStudent(): Promise<{ message: string }> {
 export function fetchCurrentStudent(): Promise<Student> {
   return apiRequest<Student>('/auth/me');
 }
+
+export function updateOwnProfile(full_name: string): Promise<Student> {
+  return apiRequest<Student>('/auth/me', {
+    method: 'PATCH',
+    body: JSON.stringify({ full_name }),
+  });
+}

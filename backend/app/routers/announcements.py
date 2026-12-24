@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -12,6 +13,7 @@ from app.schemas.portal import (
     AnnouncementResponse,
     AnnouncementUpdate,
 )
+from app.services.audit_service import record_audit
 
 router = APIRouter(prefix="/announcements", tags=["Announcements"])
 
@@ -41,7 +43,7 @@ def list_announcements(
     "",
     response_model=AnnouncementResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Publish a new union announcement (union_manager or super_admin)",
+    summary="Publish a new union announcement (union_manager for own campus or super_admin)",
 )
 def create_announcement(
     payload: AnnouncementCreate,
@@ -49,7 +51,11 @@ def create_announcement(
     current_user: Student = Depends(require_union_or_admin),
 ) -> AnnouncementResponse:
     is_super_admin = current_user.role == UserRole.SUPER_ADMIN.value
-    target_campus_id = payload.campus_id if is_super_admin and payload.campus_id else current_user.campus_id
+    target_campus_id = (
+        payload.campus_id
+        if is_super_admin and payload.campus_id
+        else current_user.campus_id
+    )
 
     if target_campus_id is None:
         raise HTTPException(
@@ -57,7 +63,11 @@ def create_announcement(
             detail="יש לשייך קמפוס לפני פרסום הודעה",
         )
 
-    if not is_super_admin and payload.campus_id is not None and payload.campus_id != current_user.campus_id:
+    if (
+        not is_super_admin
+        and payload.campus_id is not None
+        and payload.campus_id != current_user.campus_id
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="מנהל אגודה רשאי לפרסם הודעות רק בקמפוס המשויך אליו",
@@ -70,6 +80,8 @@ def create_announcement(
         )
 
     item = Announcement(
+        campus_id=target_campus_id,
+        author_id=current_user.id,
         title=payload.title.strip(),
         body=payload.body.strip(),
         tag=payload.tag.strip(),
@@ -77,9 +89,18 @@ def create_announcement(
         image_url=payload.image_url.strip()
         if payload.image_url and payload.image_url.strip()
         else None,
-        campus_id=target_campus_id,
     )
     db.add(item)
+    db.flush()
+
+    record_audit(
+        db,
+        actor=current_user,
+        action="announcement.create",
+        entity_type="announcement",
+        entity_id=item.id,
+        details={"title": item.title, "campus_id": item.campus_id, "pinned": item.pinned},
+    )
     db.commit()
     db.refresh(item)
     return AnnouncementResponse.model_validate(item)
@@ -88,7 +109,7 @@ def create_announcement(
 @router.patch(
     "/{announcement_id}",
     response_model=AnnouncementResponse,
-    summary="Update or pin/unpin a union announcement (union_manager or super_admin)",
+    summary="Update or pin/unpin a union announcement",
 )
 def update_announcement(
     announcement_id: int,
@@ -121,8 +142,17 @@ def update_announcement(
     if "image_url" in updates:
         val = updates["image_url"]
         item.image_url = val.strip() if val and val.strip() else None
+    item.updated_at = datetime.now(timezone.utc)
 
     db.add(item)
+    record_audit(
+        db,
+        actor=current_user,
+        action="announcement.update",
+        entity_type="announcement",
+        entity_id=item.id,
+        details={"title": item.title, "fields": sorted(updates.keys())},
+    )
     db.commit()
     db.refresh(item)
     return AnnouncementResponse.model_validate(item)
@@ -131,7 +161,7 @@ def update_announcement(
 @router.delete(
     "/{announcement_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    summary="Delete a union announcement (union_manager or super_admin)",
+    summary="Delete a union announcement",
 )
 def delete_announcement(
     announcement_id: int,
@@ -154,5 +184,15 @@ def delete_announcement(
             detail="אין הרשאה למחוק הודעות של קמפוס אחר",
         )
 
+    title = item.title
+    campus_id = item.campus_id
     db.delete(item)
+    record_audit(
+        db,
+        actor=current_user,
+        action="announcement.delete",
+        entity_type="announcement",
+        entity_id=announcement_id,
+        details={"title": title, "campus_id": campus_id},
+    )
     db.commit()

@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -14,12 +14,13 @@ if TYPE_CHECKING:
 
 
 class Campus(Base):
-    """Academic campus supporting multi-campus white-label branding and local union content."""
+    """Academic campus tenant supporting white-label branding, banner, and suspension lifecycle."""
 
     __tablename__ = "campuses"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     name: Mapped[str] = mapped_column(String(150), unique=True, index=True, nullable=False)
+    code: Mapped[str] = mapped_column(String(48), unique=True, index=True, nullable=False)
     primary_color: Mapped[str] = mapped_column(String(20), nullable=False, default="#6C3DFF")
     secondary_color: Mapped[str] = mapped_column(String(20), nullable=False, default="#A855F7")
     banner_title: Mapped[str] = mapped_column(
@@ -33,6 +34,7 @@ class Campus(Base):
         default="כל ההטבות, הרכישות הקבוצתיות ועדכוני האגודה במקום אחד.",
     )
     banner_image_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

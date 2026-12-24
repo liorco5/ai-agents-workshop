@@ -1,19 +1,24 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Navigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
+  BarChart3,
   Calendar,
-  CheckCircle2,
+  Edit3,
   Gift,
   Image as ImageIcon,
-  Loader2,
   Megaphone,
+  PauseCircle,
   Pin,
   PinOff,
+  PlayCircle,
   Plus,
   QrCode,
   Save,
+  ShoppingBag,
   Trash2,
+  X,
 } from 'lucide-react';
+import { listCampaigns } from '../api/campaigns';
 import {
   createAnnouncement,
   createBenefit,
@@ -24,72 +29,121 @@ import {
   listAnnouncements,
   listBenefits,
   listEvents,
+  listRedemptions,
   updateAnnouncement,
+  updateBenefit,
   updateCampus,
+  updateEvent,
   verifyVoucher,
 } from '../api/portal';
+import { ConfirmModal } from '../components/common/ConfirmModal';
+import { ImageUploader } from '../components/common/ImageUploader';
+import { ProgressBar } from '../components/common/ProgressBar';
+import { CardGridSkeleton, EmptyState } from '../components/common/Skeleton';
+import { StatusBadge } from '../components/common/StatusBadge';
 import {
   PortalLayout,
   type SidebarNavItem,
 } from '../components/layout/PortalLayout';
+import { VoucherStatusBadge } from '../components/portal/DigitalVoucherModal';
 import { useAuth } from '../context/authContextStore';
+import { useToast } from '../context/toastStore';
 import type {
   Announcement,
   Benefit,
+  Campaign,
   CampusEvent,
+  VoucherRedemption,
   VoucherVerifyResponse,
 } from '../types';
 
-type UnionTab = 'announcements' | 'banner' | 'events' | 'benefits';
+type UnionSection =
+  | 'overview'
+  | 'announcements'
+  | 'banner'
+  | 'benefits'
+  | 'events'
+  | 'campaigns'
+  | 'verify';
+
+const VALID_SECTIONS = new Set<UnionSection>([
+  'overview',
+  'announcements',
+  'banner',
+  'benefits',
+  'events',
+  'campaigns',
+  'verify',
+]);
 
 export function UnionCmsPage() {
-  const { student, isAuthenticated, isLoading: authLoading, refreshProfile } =
-    useAuth();
+  const { student, refreshProfile } = useAuth();
+  const toast = useToast();
+  const navigate = useNavigate();
+  const { section } = useParams<{ section?: string }>();
 
-  const [activeTab, setActiveTab] = useState<UnionTab>('announcements');
+  const activeTab: UnionSection =
+    section && VALID_SECTIONS.has(section as UnionSection)
+      ? (section as UnionSection)
+      : 'overview';
+
+  const setActiveTab = (next: UnionSection) => {
+    navigate(next === 'overview' ? '/union' : `/union/${next}`);
+  };
+
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [events, setEvents] = useState<CampusEvent[]>([]);
   const [benefits, setBenefits] = useState<Benefit[]>([]);
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [redemptions, setRedemptions] = useState<VoucherRedemption[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [toast, setToast] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
-  // Announcement Form
+  // Confirm delete modal state
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    description: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
+
+  // Announcement Form (create / edit)
+  const [editingAnnId, setEditingAnnId] = useState<number | null>(null);
   const [annTitle, setAnnTitle] = useState('');
   const [annBody, setAnnBody] = useState('');
   const [annTag, setAnnTag] = useState('עדכון אגודה');
   const [annImageUrl, setAnnImageUrl] = useState('');
   const [annPinned, setAnnPinned] = useState(false);
 
-  // Banner Editor Form (nullable overrides fall back to live campus values)
+  // Banner Editor (nullable drafts derive live campus values)
   const [bannerTitleDraft, setBannerTitleDraft] = useState<string | null>(null);
-  const [bannerSubtitleDraft, setBannerSubtitleDraft] = useState<string | null>(
-    null,
-  );
+  const [bannerSubtitleDraft, setBannerSubtitleDraft] = useState<string | null>(null);
   const [bannerImageDraft, setBannerImageDraft] = useState<string | null>(null);
 
-  // Event Form
+  // Event Form (create / edit)
+  const [editingEventId, setEditingEventId] = useState<number | null>(null);
   const [evTitle, setEvTitle] = useState('');
+  const [evDesc, setEvDesc] = useState('');
   const [evDateText, setEvDateText] = useState('');
   const [evLocation, setEvLocation] = useState('');
   const [evImageUrl, setEvImageUrl] = useState('');
 
-  // Local Benefit Form
+  // Local Benefit Form (create / edit)
+  const [editingBenefitId, setEditingBenefitId] = useState<number | null>(null);
   const [benTitle, setBenTitle] = useState('');
   const [benMerchant, setBenMerchant] = useState('');
+  const [benCategory, setBenCategory] = useState('אוכל וקפה');
   const [benDiscount, setBenDiscount] = useState('');
   const [benPrice, setBenPrice] = useState('0');
   const [benOriginalPrice, setBenOriginalPrice] = useState('0');
+  const [benMaxClaims, setBenMaxClaims] = useState('');
+  const [benMaxPerUser, setBenMaxPerUser] = useState('1');
+  const [benExpiresAt, setBenExpiresAt] = useState('');
   const [benDesc, setBenDesc] = useState('');
   const [benImageUrl, setBenImageUrl] = useState('');
 
-  // POS Voucher Verifier
+  // QR Verify
   const [verifyCode, setVerifyCode] = useState('');
-  const [verifyResult, setVerifyResult] = useState<VoucherVerifyResponse | null>(
-    null,
-  );
-
-  const [isSaving, setIsSaving] = useState(false);
+  const [verifyResult, setVerifyResult] = useState<VoucherVerifyResponse | null>(null);
 
   const campus = student?.campus_info;
   const campusId = student?.campus_id ?? undefined;
@@ -100,35 +154,27 @@ export function UnionCmsPage() {
   const bannerSubtitle = bannerSubtitleDraft ?? campus?.banner_subtitle ?? '';
   const bannerImageUrl = bannerImageDraft ?? campus?.banner_image_url ?? '';
 
-  const setBannerTitle = (val: string) => setBannerTitleDraft(val);
-  const setBannerSubtitle = (val: string) => setBannerSubtitleDraft(val);
-  const setBannerImageUrl = (val: string) => setBannerImageDraft(val);
-
-  const notify = (msg: string) => {
-    setToast(msg);
-    setError(null);
-    window.setTimeout(() => {
-      setToast((curr) => (curr === msg ? null : curr));
-    }, 4000);
-  };
-
   useEffect(() => {
-    if (!isAuthenticated || !student || !campusId) return;
+    if (!student || !campusId) return;
     let active = true;
 
     Promise.all([
       listAnnouncements(campusId),
       listEvents(campusId),
       listBenefits(campusId, true),
+      listCampaigns(),
+      listRedemptions(),
     ])
-      .then(([ann, ev, ben]) => {
+      .then(([ann, ev, ben, camp, red]) => {
         if (!active) return;
         setAnnouncements(ann);
         setEvents(ev);
-        setBenefits(ben);
+        setBenefits(ben.filter((b) => b.campus_id === campusId));
+        setCampaigns(camp.items);
+        setRedemptions(red);
       })
       .catch(() => {
-        if (!active) return;
+        if (active) toast.error('שגיאה בטעינת נתוני האגודה');
       })
       .finally(() => {
         if (active) setIsLoading(false);
@@ -137,26 +183,12 @@ export function UnionCmsPage() {
     return () => {
       active = false;
     };
-  }, [isAuthenticated, student, campusId]);
+  }, [student, campusId, toast]);
 
-  if (authLoading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F8F6F3] text-slate-500">
-        <Loader2 className="ml-2 h-5 w-5 animate-spin text-[#6C3DFF]" />
-        <span>טוען ממשק אגודת הסטודנטים...</span>
-      </div>
-    );
-  }
-
-  if (!isAuthenticated || !student) {
-    return <Navigate to="/login" state={{ from: '/union' }} replace />;
-  }
-
-  if (student.role !== 'union_manager' && student.role !== 'super_admin') {
-    return <Navigate to="/portal" replace />;
-  }
+  if (!student) return null;
 
   const navItems: SidebarNavItem[] = [
+    { id: 'overview', label: 'סקירה כללית', icon: <BarChart3 className="h-4 w-4" /> },
     {
       id: 'announcements',
       label: 'לוח הודעות האגודה',
@@ -165,46 +197,80 @@ export function UnionCmsPage() {
     },
     {
       id: 'banner',
-      label: 'עריכת באנר הקמפוס',
+      label: 'באנר ומיתוג קמפוס',
       icon: <ImageIcon className="h-4 w-4" />,
     },
     {
+      id: 'benefits',
+      label: 'הטבות מקומיות',
+      badge: benefits.length,
+      icon: <Gift className="h-4 w-4" />,
+    },
+    {
       id: 'events',
-      label: 'אירועי קמפוס',
+      label: 'אירועים',
       badge: events.length,
       icon: <Calendar className="h-4 w-4" />,
     },
     {
-      id: 'benefits',
-      label: 'הטבות מקומיות ו-QR',
-      badge: benefits.filter((b) => b.campus_id === campusId).length,
-      icon: <Gift className="h-4 w-4" />,
+      id: 'campaigns',
+      label: 'קמפיינים בקמפוס',
+      badge: campaigns.length,
+      icon: <ShoppingBag className="h-4 w-4" />,
+    },
+    {
+      id: 'verify',
+      label: 'אימות שוברי QR',
+      badge: redemptions.filter((r) => r.status === 'active').length,
+      icon: <QrCode className="h-4 w-4" />,
     },
   ];
 
-  const handlePublishAnnouncement = async (e: FormEvent) => {
+  // --- Announcements CRUD ---
+  const resetAnnForm = () => {
+    setEditingAnnId(null);
+    setAnnTitle('');
+    setAnnBody('');
+    setAnnTag('עדכון אגודה');
+    setAnnImageUrl('');
+    setAnnPinned(false);
+  };
+
+  const handleSubmitAnnouncement = async (e: FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
-    setError(null);
     try {
-      const created = await createAnnouncement({
-        title: annTitle,
-        body: annBody,
-        tag: annTag,
-        pinned: annPinned,
-        image_url: annImageUrl || undefined,
-        campus_id: campusId,
-      });
-      setAnnouncements((prev) =>
-        [created, ...prev].sort((a, b) => Number(b.pinned) - Number(a.pinned)),
-      );
-      setAnnTitle('');
-      setAnnBody('');
-      setAnnImageUrl('');
-      setAnnPinned(false);
-      notify('ההודעה פורסמה בלוח הודעות האגודה!');
+      if (editingAnnId) {
+        const updated = await updateAnnouncement(editingAnnId, {
+          title: annTitle,
+          body: annBody,
+          tag: annTag,
+          pinned: annPinned,
+          image_url: annImageUrl || null,
+        });
+        setAnnouncements((prev) =>
+          prev
+            .map((a) => (a.id === updated.id ? updated : a))
+            .sort((a, b) => Number(b.pinned) - Number(a.pinned)),
+        );
+        toast.success('ההודעה עודכנה בהצלחה');
+      } else {
+        const created = await createAnnouncement({
+          title: annTitle,
+          body: annBody,
+          tag: annTag,
+          pinned: annPinned,
+          image_url: annImageUrl || undefined,
+          campus_id: campusId,
+        });
+        setAnnouncements((prev) =>
+          [created, ...prev].sort((a, b) => Number(b.pinned) - Number(a.pinned)),
+        );
+        toast.success('ההודעה פורסמה בלוח האגודה');
+      }
+      resetAnnForm();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'שגיאה בפרסום ההודעה');
+      toast.error(err instanceof Error ? err.message : 'שגיאה בשמירת ההודעה');
     } finally {
       setIsSaving(false);
     }
@@ -218,27 +284,17 @@ export function UnionCmsPage() {
           .map((item) => (item.id === updated.id ? updated : item))
           .sort((a, b) => Number(b.pinned) - Number(a.pinned)),
       );
-      notify(updated.pinned ? 'ההודעה ננעצה בראש הלוח' : 'הנעיצה הוסרה');
+      toast.success(updated.pinned ? 'ההודעה ננעצה בראש הלוח' : 'הנעיצה הוסרה');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'שגיאה בעדכון ההודעה');
+      toast.error(err instanceof Error ? err.message : 'שגיאה בעדכון הנעיצה');
     }
   };
 
-  const handleDeleteAnnouncement = async (id: number) => {
-    try {
-      await deleteAnnouncement(id);
-      setAnnouncements((prev) => prev.filter((item) => item.id !== id));
-      notify('ההודעה נמחקה');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'שגיאה במחיקת ההודעה');
-    }
-  };
-
+  // --- Banner Save ---
   const handleSaveBanner = async (e: FormEvent) => {
     e.preventDefault();
     if (!campusId) return;
     setIsSaving(true);
-    setError(null);
     try {
       await updateCampus(campusId, {
         banner_title: bannerTitle,
@@ -246,94 +302,124 @@ export function UnionCmsPage() {
         banner_image_url: bannerImageUrl || null,
       });
       await refreshProfile();
-      notify('באנר הקמפוס עודכן ויופיע מיד לכל הסטודנטים!');
+      toast.success('באנר הקמפוס עודכן בהצלחה');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'שגיאה בשמירת הבאנר');
+      toast.error(err instanceof Error ? err.message : 'שגיאה בשמירת הבאנר');
     } finally {
       setIsSaving(false);
     }
   };
 
-  const handleCreateEvent = async (e: FormEvent) => {
+  // --- Events CRUD ---
+  const resetEventForm = () => {
+    setEditingEventId(null);
+    setEvTitle('');
+    setEvDesc('');
+    setEvDateText('');
+    setEvLocation('');
+    setEvImageUrl('');
+  };
+
+  const handleSubmitEvent = async (e: FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
-    setError(null);
     try {
-      const created = await createEvent({
-        title: evTitle,
-        date_text: evDateText,
-        location: evLocation,
-        image_url: evImageUrl || undefined,
-        campus_id: campusId,
-      });
-      setEvents((prev) => [created, ...prev]);
-      setEvTitle('');
-      setEvDateText('');
-      setEvLocation('');
-      setEvImageUrl('');
-      notify('האירוע נוסף ללוח אירועי הקמפוס!');
+      if (editingEventId) {
+        const updated = await updateEvent(editingEventId, {
+          title: evTitle,
+          description: evDesc,
+          date_text: evDateText,
+          location: evLocation,
+          image_url: evImageUrl || null,
+        });
+        setEvents((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+        toast.success('האירוע עודכן בהצלחה');
+      } else {
+        const created = await createEvent({
+          title: evTitle,
+          description: evDesc,
+          date_text: evDateText,
+          location: evLocation,
+          image_url: evImageUrl || undefined,
+          campus_id: campusId,
+        });
+        setEvents((prev) => [created, ...prev]);
+        toast.success('האירוע נוסף ללוח הקמפוס');
+      }
+      resetEventForm();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'שגיאה ביצירת האירוע');
+      toast.error(err instanceof Error ? err.message : 'שגיאה בשמירת האירוע');
     } finally {
       setIsSaving(false);
     }
   };
 
-  const handleDeleteEvent = async (id: number) => {
-    try {
-      await deleteEvent(id);
-      setEvents((prev) => prev.filter((item) => item.id !== id));
-      notify('האירוע הוסר');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'שגיאה במחיקת האירוע');
-    }
+  // --- Local Benefits CRUD ---
+  const resetBenefitForm = () => {
+    setEditingBenefitId(null);
+    setBenTitle('');
+    setBenMerchant('');
+    setBenCategory('אוכל וקפה');
+    setBenDiscount('');
+    setBenPrice('0');
+    setBenOriginalPrice('0');
+    setBenMaxClaims('');
+    setBenMaxPerUser('1');
+    setBenExpiresAt('');
+    setBenDesc('');
+    setBenImageUrl('');
   };
 
-  const handleCreateBenefit = async (e: FormEvent) => {
+  const handleSubmitBenefit = async (e: FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
-    setError(null);
     try {
-      const created = await createBenefit({
+      const payload = {
         title: benTitle,
         merchant_name: benMerchant,
+        category: benCategory,
         discount_label: benDiscount,
         price: Number(benPrice) || 0,
         original_price: Number(benOriginalPrice) || 0,
         description: benDesc,
         image_url: benImageUrl || undefined,
+        max_claims: benMaxClaims ? Number(benMaxClaims) : null,
+        max_per_user: Math.max(1, Number(benMaxPerUser) || 1),
+        expires_at: benExpiresAt ? new Date(benExpiresAt).toISOString() : null,
         campus_id: campusId,
-      });
-      setBenefits((prev) => [created, ...prev]);
-      setBenTitle('');
-      setBenMerchant('');
-      setBenDiscount('');
-      setBenPrice('0');
-      setBenOriginalPrice('0');
-      setBenDesc('');
-      setBenImageUrl('');
-      notify('ההטבה המקומית נוספה וזמינה למימוש עם QR!');
+      };
+
+      if (editingBenefitId) {
+        const updated = await updateBenefit(editingBenefitId, payload);
+        setBenefits((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+        toast.success('ההטבה עודכנה בהצלחה');
+      } else {
+        const created = await createBenefit(payload);
+        setBenefits((prev) => [created, ...prev]);
+        toast.success('ההטבה המקומית נוספה וזמינה לסטודנטים');
+      }
+      resetBenefitForm();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'שגיאה ביצירת ההטבה');
+      toast.error(err instanceof Error ? err.message : 'שגיאה בשמירת ההטבה');
     } finally {
       setIsSaving(false);
     }
   };
 
-  const handleDeleteBenefit = async (id: number) => {
+  const handleToggleBenefitActive = async (b: Benefit) => {
     try {
-      await deleteBenefit(id);
-      setBenefits((prev) => prev.filter((item) => item.id !== id));
-      notify('ההטבה נמחקה');
+      const updated = await updateBenefit(b.id, { is_active: !b.is_active });
+      setBenefits((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+      toast.success(updated.is_active ? 'ההטבה הופעלה' : 'ההטבה הושהתה');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'שגיאה במחיקת ההטבה');
+      toast.error(err instanceof Error ? err.message : 'שגיאה בעדכון סטטוס ההטבה');
     }
   };
 
+  // --- QR Verification ---
   const handleVerifyVoucher = async (markRedeemed: boolean) => {
     if (!verifyCode.trim()) return;
     setIsSaving(true);
-    setError(null);
     try {
       const trimmed = verifyCode.trim();
       const payload = trimmed.startsWith('SPV1.')
@@ -341,8 +427,18 @@ export function UnionCmsPage() {
         : { order_code: trimmed.toUpperCase(), mark_redeemed: markRedeemed };
       const res = await verifyVoucher(payload);
       setVerifyResult(res);
+      if (res.valid) {
+        toast.success(res.message);
+        if (markRedeemed && res.redemption) {
+          setRedemptions((prev) =>
+            prev.map((r) => (r.id === res.redemption!.id ? res.redemption! : r)),
+          );
+        }
+      } else {
+        toast.error(res.message);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'שגיאה באימות השובר');
+      toast.error(err instanceof Error ? err.message : 'שגיאה באימות השובר');
     } finally {
       setIsSaving(false);
     }
@@ -350,119 +446,152 @@ export function UnionCmsPage() {
 
   return (
     <PortalLayout
-      workspaceLabel="ניהול אגודת הסטודנטים"
+      workspaceLabel="מערכת ניהול אגודה"
+      roleLabel="מנהל אגודה"
       navItems={navItems}
       activeNavId={activeTab}
-      onSelectNav={(id) => setActiveTab(id as UnionTab)}
+      onSelectNav={(id) => setActiveTab(id as UnionSection)}
       topBarContent={
         <div className="flex items-center justify-between gap-3">
           <div>
             <h1 className="text-lg font-black text-[#0F0F17] sm:text-xl">
-              מערכת ניהול אגודה — {student.campus}
+              ניהול אגודת הסטודנטים — {student.campus}
             </h1>
             <p className="text-xs text-slate-500">
-              ניהול תוכן הקמפוס, באנר ראשי, אירועים והטבות מקומיות
+              ניהול מלא ומאובטח של תוכן הקמפוס שלך בלבד
             </p>
           </div>
           <span
             className="hidden rounded-full px-3.5 py-1 text-xs font-extrabold text-white sm:inline-block"
             style={{ backgroundColor: primaryColor }}
           >
-            Union CMS
+            {campus?.code?.toUpperCase() || 'CAMPUS'}
           </span>
         </div>
       }
     >
       <div className="space-y-6">
-        {toast && (
-          <div
-            role="status"
-            className="flex items-center gap-2 rounded-2xl border border-[#DDD6FE] bg-[#EDE7FF] px-4 py-3 text-sm font-bold text-[#6C3DFF]"
-          >
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-            <span>{toast}</span>
-          </div>
-        )}
-        {error && (
-          <div
-            role="alert"
-            className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-700"
-          >
-            {error}
-          </div>
-        )}
-
         {isLoading ? (
-          <div className="sp-card flex items-center justify-center py-16 text-slate-500">
-            <Loader2 className="ml-2 h-5 w-5 animate-spin text-[#6C3DFF]" />
-            <span>טוען נתוני אגודה...</span>
-          </div>
+          <CardGridSkeleton count={3} />
         ) : (
           <>
-            {/* ANNOUNCEMENTS CMS */}
+            {/* OVERVIEW */}
+            {activeTab === 'overview' && (
+              <div className="space-y-6">
+                <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                  {[
+                    {
+                      label: 'הודעות בלוח האגודה',
+                      val: announcements.length,
+                      tab: 'announcements' as UnionSection,
+                    },
+                    {
+                      label: 'הטבות מקומיות',
+                      val: benefits.length,
+                      tab: 'benefits' as UnionSection,
+                    },
+                    {
+                      label: 'אירועים קרובים',
+                      val: events.length,
+                      tab: 'events' as UnionSection,
+                    },
+                    {
+                      label: 'שוברי QR בקמפוס',
+                      val: redemptions.length,
+                      tab: 'verify' as UnionSection,
+                    },
+                  ].map((kpi) => (
+                    <button
+                      key={kpi.label}
+                      type="button"
+                      onClick={() => setActiveTab(kpi.tab)}
+                      className="sp-card p-5 text-right cursor-pointer"
+                    >
+                      <p className="text-xs font-bold text-slate-500">{kpi.label}</p>
+                      <p className="mt-2 text-3xl font-black text-[#6C3DFF]">
+                        {kpi.val}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+
+                <div
+                  className="rounded-3xl p-7 text-white shadow-md"
+                  style={{
+                    backgroundImage: bannerImageUrl
+                      ? `linear-gradient(125deg, ${primaryColor}EE, ${secondaryColor}CC), url(${bannerImageUrl})`
+                      : `linear-gradient(125deg, ${primaryColor}, ${secondaryColor})`,
+                    backgroundSize: 'cover',
+                    backgroundPosition: 'center',
+                  }}
+                >
+                  <p className="text-xs font-bold opacity-85">באנר הקמפוס הנוכחי</p>
+                  <h2 className="mt-2 text-2xl font-black">{bannerTitle}</h2>
+                  <p className="mt-1 max-w-2xl text-sm opacity-90">{bannerSubtitle}</p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('banner')}
+                    className="mt-4 rounded-xl bg-white px-4 py-2 text-xs font-extrabold cursor-pointer"
+                    style={{ color: primaryColor }}
+                  >
+                    ערוך באנר קמפוס
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* ANNOUNCEMENTS CRUD */}
             {activeTab === 'announcements' && (
               <div className="grid gap-6 lg:grid-cols-12">
                 <form
-                  onSubmit={handlePublishAnnouncement}
+                  onSubmit={handleSubmitAnnouncement}
                   className="sp-card space-y-4 p-6 lg:col-span-5"
                 >
-                  <h2 className="text-lg font-black text-[#0F0F17]">
-                    פרסום הודעה חדשה בלוח
-                  </h2>
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700">
-                      כותרת ההודעה *
-                    </label>
-                    <input
-                      id="union-ann-title"
-                      required
-                      value={annTitle}
-                      onChange={(e) => setAnnTitle(e.target.value)}
-                      placeholder="לדוגמה: פתיחת הרשמה למלגת סמסטר ב׳"
-                      className="sp-input"
-                    />
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-lg font-black text-[#0F0F17]">
+                      {editingAnnId ? 'עריכת הודעה' : 'פרסום הודעה חדשה'}
+                    </h2>
+                    {editingAnnId && (
+                      <button
+                        type="button"
+                        onClick={resetAnnForm}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-slate-500 hover:text-[#0F0F17] cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        ביטול עריכה
+                      </button>
+                    )}
                   </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700">
-                      תגית
-                    </label>
-                    <input
-                      id="union-ann-tag"
-                      required
-                      value={annTag}
-                      onChange={(e) => setAnnTag(e.target.value)}
-                      placeholder="עדכון אגודה / מלגות / מבחנים"
-                      className="sp-input"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700">
-                      תוכן ההודעה *
-                    </label>
-                    <textarea
-                      id="union-ann-body"
-                      required
-                      rows={4}
-                      value={annBody}
-                      onChange={(e) => setAnnBody(e.target.value)}
-                      placeholder="פרטי העדכון לסטודנטים..."
-                      className="sp-input resize-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700">
-                      קישור לתמונה (אופציונלי)
-                    </label>
-                    <input
-                      id="union-ann-image"
-                      type="url"
-                      dir="ltr"
-                      value={annImageUrl}
-                      onChange={(e) => setAnnImageUrl(e.target.value)}
-                      placeholder="https://..."
-                      className="sp-input text-left"
-                    />
-                  </div>
+                  <input
+                    id="union-ann-title"
+                    required
+                    value={annTitle}
+                    onChange={(e) => setAnnTitle(e.target.value)}
+                    placeholder="כותרת ההודעה *"
+                    className="sp-input"
+                  />
+                  <input
+                    id="union-ann-tag"
+                    required
+                    value={annTag}
+                    onChange={(e) => setAnnTag(e.target.value)}
+                    placeholder="תגית (עדכון אגודה / מלגות / מבחנים)"
+                    className="sp-input"
+                  />
+                  <textarea
+                    id="union-ann-body"
+                    required
+                    rows={4}
+                    value={annBody}
+                    onChange={(e) => setAnnBody(e.target.value)}
+                    placeholder="תוכן ההודעה *"
+                    className="sp-input resize-none"
+                  />
+                  <ImageUploader
+                    value={annImageUrl}
+                    onChange={setAnnImageUrl}
+                    label="תמונה מצורפת (אופציונלי)"
+                  />
                   <label className="flex items-center gap-2 text-sm font-bold text-[#0F0F17] cursor-pointer">
                     <input
                       type="checkbox"
@@ -478,72 +607,106 @@ export function UnionCmsPage() {
                     disabled={isSaving}
                     className="sp-btn-primary flex w-full items-center justify-center gap-2 py-3 text-sm cursor-pointer"
                   >
-                    <Plus className="h-4 w-4" />
-                    <span>פרסם הודעה</span>
+                    {editingAnnId ? <Save className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+                    <span>{editingAnnId ? 'שמור עדכון' : 'פרסם הודעה'}</span>
                   </button>
                 </form>
 
                 <div className="space-y-3.5 lg:col-span-7">
                   <h2 className="text-lg font-black text-[#0F0F17]">
-                    הודעות פעילות ({announcements.length})
+                    הודעות הקמפוס ({announcements.length})
                   </h2>
-                  {announcements.map((ann) => (
-                    <article
-                      key={ann.id}
-                      className="sp-card flex items-start justify-between gap-4 p-5"
-                    >
-                      <div className="space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="rounded-full bg-[#EDE7FF] px-2.5 py-0.5 text-xs font-extrabold text-[#6C3DFF]">
-                            {ann.tag}
-                          </span>
-                          {ann.pinned && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-800">
-                              <Pin className="h-3 w-3" />
-                              נעוץ
+                  {announcements.length === 0 ? (
+                    <EmptyState
+                      icon={<Megaphone className="h-6 w-6" />}
+                      title="אין הודעות בלוח"
+                      description="פרסמו את העדכון הראשון לסטודנטים בקמפוס."
+                    />
+                  ) : (
+                    announcements.map((ann) => (
+                      <article
+                        key={ann.id}
+                        className="sp-card flex items-start justify-between gap-4 p-5"
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded-full bg-[#EDE7FF] px-2.5 py-0.5 text-xs font-extrabold text-[#6C3DFF]">
+                              {ann.tag}
                             </span>
-                          )}
+                            {ann.pinned && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-[#F59E0B]">
+                                <Pin className="h-3 w-3" />
+                                נעוץ
+                              </span>
+                            )}
+                          </div>
+                          <h3 className="text-base font-extrabold text-[#0F0F17]">
+                            {ann.title}
+                          </h3>
+                          <p className="text-sm text-slate-600">{ann.body}</p>
                         </div>
-                        <h3 className="text-base font-extrabold text-[#0F0F17]">
-                          {ann.title}
-                        </h3>
-                        <p className="text-sm text-slate-600">{ann.body}</p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => void handleTogglePin(ann)}
-                          title={ann.pinned ? 'בטל נעיצה' : 'נעץ בראש הלוח'}
-                          className="rounded-xl border border-[#EAE6DF] bg-[#F8F6F3] p-2 text-slate-600 hover:text-[#6C3DFF] cursor-pointer"
-                        >
-                          {ann.pinned ? (
-                            <PinOff className="h-4 w-4" />
-                          ) : (
-                            <Pin className="h-4 w-4" />
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteAnnouncement(ann.id)}
-                          title="מחק הודעה"
-                          className="rounded-xl border border-[#EAE6DF] bg-[#F8F6F3] p-2 text-slate-600 hover:bg-red-50 hover:text-red-600 cursor-pointer"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </article>
-                  ))}
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingAnnId(ann.id);
+                              setAnnTitle(ann.title);
+                              setAnnBody(ann.body);
+                              setAnnTag(ann.tag);
+                              setAnnPinned(ann.pinned);
+                              setAnnImageUrl(ann.image_url || '');
+                            }}
+                            title="עריכה"
+                            className="rounded-xl border border-[#EAE6DF] bg-[#F8F6F3] p-2 text-slate-600 hover:text-[#6C3DFF] cursor-pointer"
+                          >
+                            <Edit3 className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleTogglePin(ann)}
+                            title={ann.pinned ? 'בטל נעיצה' : 'נעץ'}
+                            className="rounded-xl border border-[#EAE6DF] bg-[#F8F6F3] p-2 text-slate-600 hover:text-[#6C3DFF] cursor-pointer"
+                          >
+                            {ann.pinned ? (
+                              <PinOff className="h-4 w-4" />
+                            ) : (
+                              <Pin className="h-4 w-4" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmState({
+                                title: 'מחיקת הודעה מלוח האגודה',
+                                description: `האם למחוק לצמיתות את ההודעה "${ann.title}"?`,
+                                onConfirm: async () => {
+                                  await deleteAnnouncement(ann.id);
+                                  setAnnouncements((prev) =>
+                                    prev.filter((item) => item.id !== ann.id),
+                                  );
+                                  toast.success('ההודעה נמחקה');
+                                },
+                              })
+                            }
+                            title="מחק"
+                            className="rounded-xl border border-[#EAE6DF] bg-[#F8F6F3] p-2 text-slate-600 hover:bg-red-50 hover:text-[#EF4444] cursor-pointer"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </article>
+                    ))
+                  )}
                 </div>
               </div>
             )}
 
-            {/* CAMPUS BANNER VISUAL EDITOR */}
+            {/* CAMPUS BANNER EDITOR */}
             {activeTab === 'banner' && (
               <div className="space-y-6">
-                {/* Live Diagonal Preview */}
                 <div>
                   <p className="mb-2 text-xs font-extrabold text-slate-500">
-                    תצוגה מקדימה חיה של באנר הקמפוס (כפי שסטודנטים רואים בפורטל):
+                    תצוגה מקדימה חיה של באנר הקמפוס:
                   </p>
                   <div
                     className="relative overflow-hidden rounded-3xl border border-[#EAE6DF] p-8 text-white shadow-lg"
@@ -559,10 +722,10 @@ export function UnionCmsPage() {
                       {student.campus}
                     </span>
                     <h2 className="mt-3 text-2xl font-black sm:text-3xl">
-                      {bannerTitle || 'כותרת הבאנר שלך'}
+                      {bannerTitle || 'כותרת הבאנר'}
                     </h2>
                     <p className="mt-2 max-w-2xl text-sm text-white/90 sm:text-base">
-                      {bannerSubtitle || 'תיאור קצר שיופיע מתחת לכותרת הראשית.'}
+                      {bannerSubtitle || 'כותרת משנה לבאנר הקמפוס.'}
                     </p>
                   </div>
                 </div>
@@ -572,17 +735,17 @@ export function UnionCmsPage() {
                   className="sp-card max-w-2xl space-y-4 p-6"
                 >
                   <h2 className="text-lg font-black text-[#0F0F17]">
-                    עריכת פרטי הבאנר
+                    עריכת פרטי באנר הקמפוס
                   </h2>
                   <div>
                     <label className="mb-1 block text-xs font-bold text-slate-700">
-                      כותרת ברוכים הבאים *
+                      כותרת ראשית *
                     </label>
                     <input
                       id="union-banner-title"
                       required
                       value={bannerTitle}
-                      onChange={(e) => setBannerTitle(e.target.value)}
+                      onChange={(e) => setBannerTitleDraft(e.target.value)}
                       className="sp-input"
                     />
                   </div>
@@ -595,24 +758,15 @@ export function UnionCmsPage() {
                       required
                       rows={3}
                       value={bannerSubtitle}
-                      onChange={(e) => setBannerSubtitle(e.target.value)}
+                      onChange={(e) => setBannerSubtitleDraft(e.target.value)}
                       className="sp-input resize-none"
                     />
                   </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700">
-                      קישור לתמונת רקע (URL)
-                    </label>
-                    <input
-                      id="union-banner-image"
-                      type="url"
-                      dir="ltr"
-                      value={bannerImageUrl}
-                      onChange={(e) => setBannerImageUrl(e.target.value)}
-                      placeholder="https://images.unsplash.com/..."
-                      className="sp-input text-left"
-                    />
-                  </div>
+                  <ImageUploader
+                    label="תמונת רקע לבאנר (העלאת קובץ או URL)"
+                    value={bannerImageUrl}
+                    onChange={(url) => setBannerImageDraft(url)}
+                  />
                   <button
                     id="union-banner-save"
                     type="submit"
@@ -626,120 +780,403 @@ export function UnionCmsPage() {
               </div>
             )}
 
-            {/* EVENTS MANAGER */}
-            {activeTab === 'events' && (
+            {/* LOCAL BENEFITS CRUD */}
+            {activeTab === 'benefits' && (
               <div className="grid gap-6 lg:grid-cols-12">
                 <form
-                  onSubmit={handleCreateEvent}
-                  className="sp-card space-y-4 p-6 lg:col-span-5"
+                  onSubmit={handleSubmitBenefit}
+                  className="sp-card space-y-3.5 p-6 lg:col-span-5"
                 >
-                  <h2 className="text-lg font-black text-[#0F0F17]">
-                    הוספת אירוע קמפוס חדש
-                  </h2>
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700">
-                      שם האירוע *
-                    </label>
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-lg font-black text-[#0F0F17]">
+                      {editingBenefitId ? 'עריכת הטבה מקומית' : 'יצירת הטבה מקומית'}
+                    </h2>
+                    {editingBenefitId && (
+                      <button
+                        type="button"
+                        onClick={resetBenefitForm}
+                        className="text-xs font-bold text-slate-500 cursor-pointer"
+                      >
+                        ביטול
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    required
+                    value={benTitle}
+                    onChange={(e) => setBenTitle(e.target.value)}
+                    placeholder="שם ההטבה *"
+                    className="sp-input"
+                  />
+                  <div className="grid grid-cols-2 gap-3">
                     <input
                       required
-                      value={evTitle}
-                      onChange={(e) => setEvTitle(e.target.value)}
-                      placeholder="לדוגמה: ערב הופעות בדשא המרכזי"
+                      value={benMerchant}
+                      onChange={(e) => setBenMerchant(e.target.value)}
+                      placeholder="שם בית העסק *"
+                      className="sp-input"
+                    />
+                    <input
+                      required
+                      value={benCategory}
+                      onChange={(e) => setBenCategory(e.target.value)}
+                      placeholder="קטגוריה *"
+                      className="sp-input"
+                    />
+                  </div>
+                  <input
+                    required
+                    value={benDiscount}
+                    onChange={(e) => setBenDiscount(e.target.value)}
+                    placeholder="תווית הנחה (לדוגמה: 50% הנחה) *"
+                    className="sp-input"
+                  />
+                  <div className="grid grid-cols-2 gap-3">
+                    <input
+                      type="number"
+                      min={0}
+                      required
+                      value={benPrice}
+                      onChange={(e) => setBenPrice(e.target.value)}
+                      placeholder="מחיר הטבה (₪)"
+                      className="sp-input"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      required
+                      value={benOriginalPrice}
+                      onChange={(e) => setBenOriginalPrice(e.target.value)}
+                      placeholder="מחיר רגיל (₪)"
+                      className="sp-input"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <input
+                      type="number"
+                      min={1}
+                      value={benMaxClaims}
+                      onChange={(e) => setBenMaxClaims(e.target.value)}
+                      placeholder="מלאי כולל (אופציונלי)"
+                      className="sp-input"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      max={50}
+                      value={benMaxPerUser}
+                      onChange={(e) => setBenMaxPerUser(e.target.value)}
+                      placeholder="מגבלה לסטודנט"
                       className="sp-input"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700">
-                      תאריך ושעה *
+                    <label className="mb-1 block text-xs font-bold text-slate-600">
+                      תאריך תפוגה (אופציונלי)
                     </label>
                     <input
-                      required
-                      value={evDateText}
-                      onChange={(e) => setEvDateText(e.target.value)}
-                      placeholder="יום חמישי, 25.02 • 19:30"
+                      type="date"
+                      value={benExpiresAt}
+                      onChange={(e) => setBenExpiresAt(e.target.value)}
                       className="sp-input"
                     />
                   </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700">
-                      מיקום *
-                    </label>
-                    <input
-                      required
-                      value={evLocation}
-                      onChange={(e) => setEvLocation(e.target.value)}
-                      placeholder="אולם האודיטוריום / רחבת הדשא"
-                      className="sp-input"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700">
-                      קישור לתמונה (אופציונלי)
-                    </label>
-                    <input
-                      type="url"
-                      dir="ltr"
-                      value={evImageUrl}
-                      onChange={(e) => setEvImageUrl(e.target.value)}
-                      placeholder="https://..."
-                      className="sp-input text-left"
-                    />
-                  </div>
+                  <textarea
+                    rows={3}
+                    value={benDesc}
+                    onChange={(e) => setBenDesc(e.target.value)}
+                    placeholder="תיאור ותנאי מימוש"
+                    className="sp-input resize-none"
+                  />
+                  <ImageUploader
+                    label="תמונת ההטבה"
+                    value={benImageUrl}
+                    onChange={setBenImageUrl}
+                  />
                   <button
                     type="submit"
                     disabled={isSaving}
                     className="sp-btn-primary flex w-full items-center justify-center gap-2 py-3 text-sm cursor-pointer"
                   >
-                    <Plus className="h-4 w-4" />
-                    <span>פרסם אירוע</span>
+                    {editingBenefitId ? <Save className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+                    <span>{editingBenefitId ? 'שמור שינויים' : 'הוסף הטבה לקמפוס'}</span>
                   </button>
                 </form>
 
                 <div className="space-y-3.5 lg:col-span-7">
                   <h2 className="text-lg font-black text-[#0F0F17]">
-                    אירועים קרובים ({events.length})
+                    הטבות מקומיות ({benefits.length})
                   </h2>
-                  {events.map((ev) => (
-                    <article
-                      key={ev.id}
-                      className="sp-card flex items-center justify-between gap-4 p-5"
-                    >
-                      <div>
-                        <p className="text-xs font-extrabold text-[#6C3DFF]">
-                          {ev.date_text}
-                        </p>
-                        <h3 className="mt-1 text-base font-extrabold text-[#0F0F17]">
-                          {ev.title}
-                        </h3>
-                        <p className="text-xs text-slate-500">{ev.location}</p>
-                      </div>
+                  {benefits.length === 0 ? (
+                    <EmptyState
+                      icon={<Gift className="h-6 w-6" />}
+                      title="אין עדיין הטבות מקומיות"
+                      description="הוסיפו הטבה מקומית חדשה עם קוד QR לסטודנטים בקמפוס."
+                    />
+                  ) : (
+                    benefits.map((b) => (
+                      <article
+                        key={b.id}
+                        className="sp-card flex items-center justify-between gap-4 p-5"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded-full bg-[#EDE7FF] px-2.5 py-0.5 text-xs font-extrabold text-[#6C3DFF]">
+                              {b.discount_label}
+                            </span>
+                            {!b.is_active && (
+                              <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-[#F59E0B]">
+                                מושהה
+                              </span>
+                            )}
+                          </div>
+                          <h3 className="text-base font-extrabold text-[#0F0F17]">
+                            {b.title}
+                          </h3>
+                          <p className="text-xs text-slate-500">
+                            {b.merchant_name} • {b.price === 0 ? 'חינם' : `₪${b.price}`} •
+                            הוזמנו: {b.claimed_count}
+                            {b.max_claims ? ` / ${b.max_claims}` : ''}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingBenefitId(b.id);
+                              setBenTitle(b.title);
+                              setBenMerchant(b.merchant_name);
+                              setBenCategory(b.category);
+                              setBenDiscount(b.discount_label);
+                              setBenPrice(String(b.price));
+                              setBenOriginalPrice(String(b.original_price));
+                              setBenMaxClaims(b.max_claims ? String(b.max_claims) : '');
+                              setBenMaxPerUser(String(b.max_per_user));
+                              setBenExpiresAt(
+                                b.expires_at ? b.expires_at.slice(0, 10) : '',
+                              );
+                              setBenDesc(b.description);
+                              setBenImageUrl(b.image_url || '');
+                            }}
+                            title="עריכה"
+                            className="rounded-xl border border-[#EAE6DF] bg-[#F8F6F3] p-2 text-slate-600 hover:text-[#6C3DFF] cursor-pointer"
+                          >
+                            <Edit3 className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleBenefitActive(b)}
+                            title={b.is_active ? 'השהה' : 'הפעל'}
+                            className="rounded-xl border border-[#EAE6DF] bg-[#F8F6F3] p-2 text-slate-600 hover:text-[#F59E0B] cursor-pointer"
+                          >
+                            {b.is_active ? (
+                              <PauseCircle className="h-4 w-4" />
+                            ) : (
+                              <PlayCircle className="h-4 w-4" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmState({
+                                title: 'מחיקת הטבה מקומית',
+                                description: `האם למחוק את ההטבה "${b.title}"?`,
+                                onConfirm: async () => {
+                                  await deleteBenefit(b.id);
+                                  setBenefits((prev) =>
+                                    prev.filter((item) => item.id !== b.id),
+                                  );
+                                  toast.success('ההטבה נמחקה');
+                                },
+                              })
+                            }
+                            title="מחק"
+                            className="rounded-xl border border-[#EAE6DF] bg-[#F8F6F3] p-2 text-slate-600 hover:bg-red-50 hover:text-[#EF4444] cursor-pointer"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </article>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* EVENTS CRUD */}
+            {activeTab === 'events' && (
+              <div className="grid gap-6 lg:grid-cols-12">
+                <form
+                  onSubmit={handleSubmitEvent}
+                  className="sp-card space-y-4 p-6 lg:col-span-5"
+                >
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-lg font-black text-[#0F0F17]">
+                      {editingEventId ? 'עריכת אירוע' : 'הוספת אירוע חדש'}
+                    </h2>
+                    {editingEventId && (
                       <button
                         type="button"
-                        onClick={() => void handleDeleteEvent(ev.id)}
-                        className="rounded-xl border border-[#EAE6DF] bg-[#F8F6F3] p-2 text-slate-600 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                        onClick={resetEventForm}
+                        className="text-xs font-bold text-slate-500 cursor-pointer"
                       >
-                        <Trash2 className="h-4 w-4" />
+                        ביטול
                       </button>
+                    )}
+                  </div>
+                  <input
+                    required
+                    value={evTitle}
+                    onChange={(e) => setEvTitle(e.target.value)}
+                    placeholder="שם האירוע *"
+                    className="sp-input"
+                  />
+                  <textarea
+                    rows={3}
+                    value={evDesc}
+                    onChange={(e) => setEvDesc(e.target.value)}
+                    placeholder="תיאור האירוע"
+                    className="sp-input resize-none"
+                  />
+                  <input
+                    required
+                    value={evDateText}
+                    onChange={(e) => setEvDateText(e.target.value)}
+                    placeholder="תאריך ושעה *"
+                    className="sp-input"
+                  />
+                  <input
+                    required
+                    value={evLocation}
+                    onChange={(e) => setEvLocation(e.target.value)}
+                    placeholder="מיקום בקמפוס *"
+                    className="sp-input"
+                  />
+                  <ImageUploader
+                    label="תמונת האירוע"
+                    value={evImageUrl}
+                    onChange={setEvImageUrl}
+                  />
+                  <button
+                    type="submit"
+                    disabled={isSaving}
+                    className="sp-btn-primary flex w-full items-center justify-center gap-2 py-3 text-sm cursor-pointer"
+                  >
+                    {editingEventId ? <Save className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+                    <span>{editingEventId ? 'שמור אירוע' : 'פרסם אירוע'}</span>
+                  </button>
+                </form>
+
+                <div className="space-y-3.5 lg:col-span-7">
+                  <h2 className="text-lg font-black text-[#0F0F17]">
+                    אירועי הקמפוס ({events.length})
+                  </h2>
+                  {events.length === 0 ? (
+                    <EmptyState
+                      icon={<Calendar className="h-6 w-6" />}
+                      title="אין אירועים מתוכננים"
+                      description="הוסיפו את האירוע הקרוב של האגודה."
+                    />
+                  ) : (
+                    events.map((ev) => (
+                      <article
+                        key={ev.id}
+                        className="sp-card flex items-center justify-between gap-4 p-5"
+                      >
+                        <div>
+                          <p className="text-xs font-extrabold text-[#6C3DFF]">
+                            {ev.date_text}
+                          </p>
+                          <h3 className="mt-1 text-base font-extrabold text-[#0F0F17]">
+                            {ev.title}
+                          </h3>
+                          <p className="text-xs text-slate-500">{ev.location}</p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingEventId(ev.id);
+                              setEvTitle(ev.title);
+                              setEvDesc(ev.description);
+                              setEvDateText(ev.date_text);
+                              setEvLocation(ev.location);
+                              setEvImageUrl(ev.image_url || '');
+                            }}
+                            className="rounded-xl border border-[#EAE6DF] bg-[#F8F6F3] p-2 text-slate-600 hover:text-[#6C3DFF] cursor-pointer"
+                          >
+                            <Edit3 className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmState({
+                                title: 'מחיקת אירוע',
+                                description: `האם למחוק את האירוע "${ev.title}"?`,
+                                onConfirm: async () => {
+                                  await deleteEvent(ev.id);
+                                  setEvents((prev) =>
+                                    prev.filter((item) => item.id !== ev.id),
+                                  );
+                                  toast.success('האירוע הוסר');
+                                },
+                              })
+                            }
+                            className="rounded-xl border border-[#EAE6DF] bg-[#F8F6F3] p-2 text-slate-600 hover:bg-red-50 hover:text-[#EF4444] cursor-pointer"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </article>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* CAMPUS CAMPAIGNS */}
+            {activeTab === 'campaigns' && (
+              <div className="space-y-4">
+                <h2 className="text-xl font-black text-[#0F0F17]">
+                  מעקב קמפיינים וביקוש סטודנטיאלי ({campaigns.length})
+                </h2>
+                <div className="grid gap-5 md:grid-cols-2">
+                  {campaigns.map((c) => (
+                    <article key={c.id} className="sp-card p-5 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="rounded-full bg-[#EDE7FF] px-3 py-0.5 text-xs font-extrabold text-[#6C3DFF]">
+                          {c.category}
+                        </span>
+                        <StatusBadge status={c.status} />
+                      </div>
+                      <h3 className="text-base font-extrabold text-[#0F0F17]">
+                        {c.title}
+                      </h3>
+                      <ProgressBar
+                        current={c.interested_count}
+                        target={c.target_threshold}
+                        percentage={c.progress_percentage}
+                        status={c.status}
+                      />
                     </article>
                   ))}
                 </div>
               </div>
             )}
 
-            {/* LOCAL BENEFITS + POS QR VERIFIER */}
-            {activeTab === 'benefits' && (
+            {/* CAMPUS QR VERIFICATION PANEL */}
+            {activeTab === 'verify' && (
               <div className="space-y-6">
-                {/* Live POS / QR Verification Tool */}
                 <div className="sp-card p-6">
                   <div className="flex items-center gap-2">
                     <QrCode className="h-5 w-5 text-[#6C3DFF]" />
                     <h2 className="text-lg font-black text-[#0F0F17]">
-                      אימות ומימוש שוברי QR (תצוגת עמדת קופה / ספק)
+                      אימות ומימוש שוברי QR — {student.campus}
                     </h2>
                   </div>
                   <p className="mt-1 text-xs text-slate-500">
-                    הזינו קוד הזמנה אישי (לדוגמה SP-8492-XK) או אסימון QR כדי
-                    לאמת תקפות ולסמן כשובר שמומש.
+                    הזינו קוד הזמנה (SP-XXXX-XX) או אסימון QR של סטודנט בקמפוס
+                    שלכם לבדיקת תוקף או מימוש מיידי.
                   </p>
                   <div className="mt-4 flex flex-wrap gap-2.5">
                     <input
@@ -756,7 +1193,7 @@ export function UnionCmsPage() {
                       onClick={() => void handleVerifyVoucher(false)}
                       className="sp-btn-secondary px-4 py-2.5 text-xs cursor-pointer"
                     >
-                      בדוק תוקף
+                      בדיקת תוקף
                     </button>
                     <button
                       id="union-redeem-btn"
@@ -773,135 +1210,91 @@ export function UnionCmsPage() {
                       className={`mt-4 rounded-2xl border p-4 text-sm font-bold ${
                         verifyResult.valid
                           ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                          : 'border-red-200 bg-red-50 text-red-700'
+                          : 'border-red-200 bg-red-50 text-[#EF4444]'
                       }`}
                     >
                       <p>{verifyResult.message}</p>
                       {verifyResult.redemption && (
                         <p className="mt-1 text-xs font-medium">
                           {verifyResult.redemption.benefit_title} •{' '}
-                          {verifyResult.redemption.student_name} • סטטוס:{' '}
-                          {verifyResult.redemption.status}
+                          {verifyResult.redemption.student_name} •{' '}
+                          {verifyResult.redemption.order_code}
                         </p>
                       )}
                     </div>
                   )}
                 </div>
 
-                <div className="grid gap-6 lg:grid-cols-12">
-                  <form
-                    onSubmit={handleCreateBenefit}
-                    className="sp-card space-y-3.5 p-6 lg:col-span-5"
-                  >
-                    <h2 className="text-lg font-black text-[#0F0F17]">
-                      הוספת הטבה מקומית לקמפוס
-                    </h2>
-                    <input
-                      required
-                      value={benTitle}
-                      onChange={(e) => setBenTitle(e.target.value)}
-                      placeholder="שם ההטבה *"
-                      className="sp-input"
-                    />
-                    <input
-                      required
-                      value={benMerchant}
-                      onChange={(e) => setBenMerchant(e.target.value)}
-                      placeholder="שם בית העסק *"
-                      className="sp-input"
-                    />
-                    <input
-                      required
-                      value={benDiscount}
-                      onChange={(e) => setBenDiscount(e.target.value)}
-                      placeholder="תווית הנחה (לדוגמה: 50% הנחה) *"
-                      className="sp-input"
-                    />
-                    <div className="grid grid-cols-2 gap-3">
-                      <input
-                        type="number"
-                        min={0}
-                        required
-                        value={benPrice}
-                        onChange={(e) => setBenPrice(e.target.value)}
-                        placeholder="מחיר הטבה (₪)"
-                        className="sp-input"
-                      />
-                      <input
-                        type="number"
-                        min={0}
-                        required
-                        value={benOriginalPrice}
-                        onChange={(e) => setBenOriginalPrice(e.target.value)}
-                        placeholder="מחיר רגיל (₪)"
-                        className="sp-input"
-                      />
-                    </div>
-                    <textarea
-                      rows={3}
-                      value={benDesc}
-                      onChange={(e) => setBenDesc(e.target.value)}
-                      placeholder="תיאור ותנאי מימוש"
-                      className="sp-input resize-none"
-                    />
-                    <input
-                      type="url"
-                      dir="ltr"
-                      value={benImageUrl}
-                      onChange={(e) => setBenImageUrl(e.target.value)}
-                      placeholder="תמונה (URL אופציונלי)"
-                      className="sp-input text-left"
-                    />
-                    <button
-                      type="submit"
-                      disabled={isSaving}
-                      className="sp-btn-primary flex w-full items-center justify-center gap-2 py-3 text-sm cursor-pointer"
-                    >
-                      <Plus className="h-4 w-4" />
-                      <span>הוסף הטבה לקמפוס</span>
-                    </button>
-                  </form>
-
-                  <div className="space-y-3.5 lg:col-span-7">
-                    <h2 className="text-lg font-black text-[#0F0F17]">
-                      הטבות זמינות בקמפוס ({benefits.length})
-                    </h2>
-                    {benefits.map((b) => (
-                      <article
-                        key={b.id}
-                        className="sp-card flex items-center justify-between gap-4 p-5"
-                      >
-                        <div>
-                          <span className="rounded-full bg-[#EDE7FF] px-2.5 py-0.5 text-xs font-extrabold text-[#6C3DFF]">
-                            {b.discount_label}
-                          </span>
-                          <h3 className="mt-1.5 text-base font-extrabold text-[#0F0F17]">
-                            {b.title}
-                          </h3>
-                          <p className="text-xs text-slate-500">
-                            {b.merchant_name} •{' '}
-                            {b.price === 0 ? 'חינם' : `₪${b.price}`}{' '}
-                            {b.campus_id === null ? '(הטבה ארצית)' : '(מקומי)'}
-                          </p>
-                        </div>
-                        {b.campus_id === campusId && (
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteBenefit(b.id)}
-                            className="rounded-xl border border-[#EAE6DF] bg-[#F8F6F3] p-2 text-slate-600 hover:bg-red-50 hover:text-red-600 cursor-pointer"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        )}
-                      </article>
-                    ))}
+                {/* Recent Campus Vouchers Table */}
+                <div className="sp-card overflow-hidden">
+                  <div className="border-b border-[#EAE6DF] px-6 py-4">
+                    <h3 className="text-base font-black text-[#0F0F17]">
+                      שוברי הקמפוס ({redemptions.length})
+                    </h3>
                   </div>
+                  {redemptions.length === 0 ? (
+                    <div className="p-8 text-center text-sm text-slate-500">
+                      עדיין לא הוזמנו שוברים בקמפוס זה.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-right text-sm">
+                        <thead className="bg-[#F8F6F3] text-xs font-extrabold text-slate-500">
+                          <tr>
+                            <th className="px-5 py-3">קוד הזמנה</th>
+                            <th className="px-5 py-3">סטודנט</th>
+                            <th className="px-5 py-3">הטבה</th>
+                            <th className="px-5 py-3">סטטוס</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#EAE6DF]">
+                          {redemptions.map((r) => (
+                            <tr key={r.id}>
+                              <td dir="ltr" className="px-5 py-3 text-right font-mono text-xs font-black">
+                                {r.order_code}
+                              </td>
+                              <td className="px-5 py-3 font-bold text-[#0F0F17]">
+                                {r.student_name}
+                              </td>
+                              <td className="px-5 py-3 text-xs text-slate-600">
+                                {r.benefit_title}
+                              </td>
+                              <td className="px-5 py-3">
+                                <VoucherStatusBadge status={r.status} />
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
           </>
         )}
       </div>
+
+      {confirmState && (
+        <ConfirmModal
+          title={confirmState.title}
+          description={confirmState.description}
+          confirmLabel="מחק לצמיתות"
+          isBusy={isSaving}
+          onConfirm={async () => {
+            setIsSaving(true);
+            try {
+              await confirmState.onConfirm();
+              setConfirmState(null);
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : 'שגיאה בביצוע הפעולה');
+            } finally {
+              setIsSaving(false);
+            }
+          }}
+          onCancel={() => setConfirmState(null)}
+        />
+      )}
     </PortalLayout>
   );
 }

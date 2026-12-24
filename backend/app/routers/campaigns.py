@@ -1,17 +1,23 @@
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.models.campaign import CampaignStatus
+from app.models.campaign import Campaign, CampaignStatus
 from app.models.student import Student
-from app.routers.deps import get_current_student, get_optional_student
+from app.routers.deps import (
+    get_current_student,
+    get_optional_student,
+    require_super_admin,
+)
 from app.schemas.campaign import (
+    CampaignAdminUpdate,
     CampaignCreateWithDemand,
     CampaignListResponse,
     CampaignResponse,
     JoinCampaignRequest,
 )
 from app.services import campaign_service, demand_service
+from app.services.audit_service import record_audit
 
 router = APIRouter(prefix="/campaigns", tags=["Campaigns"])
 
@@ -70,6 +76,80 @@ def create_campaign(
     current_student: Student = Depends(get_current_student),
 ) -> CampaignResponse:
     return demand_service.create_campaign_from_demand(db, current_student, payload)
+
+
+@router.patch(
+    "/{campaign_id}",
+    response_model=CampaignResponse,
+    summary="Update campaign metadata or status (super_admin only)",
+)
+def admin_update_campaign(
+    campaign_id: int,
+    payload: CampaignAdminUpdate,
+    db: Session = Depends(get_db),
+    admin: Student = Depends(require_super_admin),
+) -> CampaignResponse:
+    campaign = db.get(Campaign, campaign_id)
+    if campaign is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="הקמפיין המבוקש לא נמצא",
+        )
+
+    updates = payload.model_dump(exclude_unset=True)
+    for field in ("title", "category", "location"):
+        if field in updates and updates[field] is not None:
+            setattr(campaign, field, updates[field].strip())
+    for field in ("target_budget", "target_threshold"):
+        if field in updates and updates[field] is not None:
+            setattr(campaign, field, updates[field])
+    if "status" in updates and updates["status"] is not None:
+        campaign.status = updates["status"].value
+    if "description" in updates:
+        val = updates["description"]
+        campaign.description = val.strip() if val and val.strip() else None
+
+    db.add(campaign)
+    record_audit(
+        db,
+        actor=admin,
+        action="campaign.update",
+        entity_type="campaign",
+        entity_id=campaign.id,
+        details={"title": campaign.title, "fields": sorted(updates.keys())},
+    )
+    db.commit()
+    return campaign_service.get_campaign_by_id(db, campaign.id)
+
+
+@router.delete(
+    "/{campaign_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a campaign (super_admin only)",
+)
+def admin_delete_campaign(
+    campaign_id: int,
+    db: Session = Depends(get_db),
+    admin: Student = Depends(require_super_admin),
+) -> None:
+    campaign = db.get(Campaign, campaign_id)
+    if campaign is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="הקמפיין המבוקש לא נמצא",
+        )
+
+    title = campaign.title
+    db.delete(campaign)
+    record_audit(
+        db,
+        actor=admin,
+        action="campaign.delete",
+        entity_type="campaign",
+        entity_id=campaign_id,
+        details={"title": title},
+    )
+    db.commit()
 
 
 @router.post(

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
+  Ban,
+  Calendar,
   Check,
   CheckCircle2,
   Clock,
@@ -10,7 +12,8 @@ import {
   User,
   X,
 } from 'lucide-react';
-import type { VoucherRedemption } from '../../types';
+import { useToast } from '../../context/toastStore';
+import type { VoucherRedemption, VoucherStatus } from '../../types';
 import { BrandLogo } from '../common/BrandLogo';
 
 interface DigitalVoucherModalProps {
@@ -20,6 +23,39 @@ interface DigitalVoucherModalProps {
   onClose: () => void;
 }
 
+export function VoucherStatusBadge({ status }: { status: VoucherStatus }) {
+  if (status === 'active') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-extrabold text-[#10B981]">
+        <CheckCircle2 className="h-3.5 w-3.5" />
+        <span>בתוקף למימוש</span>
+      </span>
+    );
+  }
+  if (status === 'redeemed') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-3 py-1 text-xs font-extrabold text-slate-600">
+        <Check className="h-3.5 w-3.5" />
+        <span>מומש</span>
+      </span>
+    );
+  }
+  if (status === 'revoked') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs font-extrabold text-[#EF4444]">
+        <Ban className="h-3.5 w-3.5" />
+        <span>בוטל</span>
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-extrabold text-[#F59E0B]">
+      <Clock className="h-3.5 w-3.5" />
+      <span>פג תוקף</span>
+    </span>
+  );
+}
+
 export function DigitalVoucherModal({
   voucher,
   primaryColor = '#6C3DFF',
@@ -27,19 +63,23 @@ export function DigitalVoucherModal({
   onClose,
 }: DigitalVoucherModalProps) {
   const [copied, setCopied] = useState(false);
+  const toast = useToast();
 
   const handleCopyCode = async () => {
     try {
       await navigator.clipboard.writeText(voucher.order_code);
       setCopied(true);
+      toast.success('קוד ההזמנה הועתק ללוח');
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      setCopied(false);
+      toast.error('לא ניתן היה להעתיק את הקוד');
     }
   };
 
   const isActive = voucher.status === 'active';
-  const isRedeemed = voucher.status === 'redeemed';
+  const formattedExpiry = voucher.expires_at
+    ? new Date(voucher.expires_at).toLocaleDateString('he-IL')
+    : null;
 
   return (
     <div
@@ -102,41 +142,37 @@ export function DigitalVoucherModal({
 
         {/* Ticket Body + Perforation Divider */}
         <div className="bg-white px-6 py-6">
-          {/* Status & Student Row */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0F0F17]">
+            <div className="inline-flex items-center gap-1.5 text-sm font-bold text-[#0F0F17]">
               <User className="h-4 w-4 text-[#6C3DFF]" />
               <span>{voucher.student_name}</span>
             </div>
+            <VoucherStatusBadge status={voucher.status} />
+          </div>
 
-            {isActive ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-extrabold text-emerald-700">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                <span>בתוקף למימוש</span>
-              </span>
-            ) : isRedeemed ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-3 py-1 text-xs font-extrabold text-slate-600">
-                <Check className="h-3.5 w-3.5" />
-                <span>מומש</span>
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-extrabold text-amber-800">
-                <Clock className="h-3.5 w-3.5" />
-                <span>פג תוקף</span>
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+            <span>{voucher.student_campus}</span>
+            {formattedExpiry && (
+              <span className="inline-flex items-center gap-1 font-semibold">
+                <Calendar className="h-3.5 w-3.5" />
+                בתוקף עד {formattedExpiry}
               </span>
             )}
           </div>
 
-          <p className="mt-1 text-xs text-slate-500">{voucher.student_campus}</p>
+          {voucher.status === 'revoked' && voucher.revoke_reason && (
+            <div className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-[#EF4444]">
+              סיבת ביטול: {voucher.revoke_reason}
+            </div>
+          )}
 
-          {/* Ticket Perforation Divider */}
           <div className="ticket-divider my-6" />
 
-          {/* Scannable QR Code Section */}
+          {/* Scannable QR Code */}
           <div className="flex flex-col items-center text-center">
             <div
               className={`rounded-2xl border-2 border-[#EAE6DF] bg-[#F8F6F3] p-4 ${
-                !isActive ? 'opacity-50 grayscale' : ''
+                !isActive ? 'opacity-45 grayscale' : ''
               }`}
             >
               <QRCodeSVG
@@ -152,7 +188,7 @@ export function DigitalVoucherModal({
               הציגו קוד זה לסריקה בקופת בית העסק למימוש מיידי
             </p>
 
-            {/* Human-Readable Personal Order ID with 1-Click Copy */}
+            {/* Human-Readable Personal Order ID */}
             <div className="mt-4 flex w-full items-center justify-between gap-2 rounded-2xl border border-[#EAE6DF] bg-[#F8F6F3] px-4 py-3">
               <div className="text-right">
                 <p className="text-[11px] font-semibold text-slate-500">
@@ -174,8 +210,8 @@ export function DigitalVoucherModal({
               >
                 {copied ? (
                   <>
-                    <Check className="h-3.5 w-3.5 text-emerald-600" />
-                    <span className="text-emerald-700">הועתק!</span>
+                    <Check className="h-3.5 w-3.5 text-[#10B981]" />
+                    <span className="text-[#10B981]">הועתק!</span>
                   </>
                 ) : (
                   <>

@@ -41,6 +41,18 @@ class CampaignCreateWithDemand(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
 
 
+class CampaignAdminUpdate(BaseModel):
+    """Payload for admin/union campaign moderation."""
+
+    title: str | None = Field(default=None, min_length=3, max_length=200)
+    category: str | None = Field(default=None, min_length=2, max_length=80)
+    location: str | None = Field(default=None, min_length=2, max_length=160)
+    target_budget: int | None = Field(default=None, gt=0, le=100000)
+    target_threshold: int | None = Field(default=None, ge=5, le=5000)
+    status: CampaignStatus | None = None
+    description: str | None = Field(default=None, max_length=1500)
+
+
 class JoinCampaignRequest(BaseModel):
     """Optional overrides when a student joins an existing campaign (1-click defaults to campaign budget)."""
 

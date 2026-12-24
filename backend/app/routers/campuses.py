@@ -1,12 +1,18 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.models.benefit import Benefit
 from app.models.campus import Campus
 from app.models.student import Student, UserRole
-from app.routers.deps import require_super_admin, require_union_or_admin
+from app.routers.deps import (
+    get_optional_student,
+    require_super_admin,
+    require_union_or_admin,
+)
 from app.schemas.campus import CampusCreate, CampusResponse, CampusUpdate
+from app.services.audit_service import record_audit
 
 router = APIRouter(prefix="/campuses", tags=["Campuses"])
 
@@ -14,10 +20,23 @@ router = APIRouter(prefix="/campuses", tags=["Campuses"])
 @router.get(
     "",
     response_model=list[CampusResponse],
-    summary="List all campuses with white-label theme and banner metadata",
+    summary="List campuses (public returns active only; super_admin may pass include_inactive=true)",
 )
-def list_campuses(db: Session = Depends(get_db)) -> list[CampusResponse]:
-    campuses = db.scalars(select(Campus).order_by(Campus.id.asc())).all()
+def list_campuses(
+    include_inactive: bool = Query(default=False),
+    db: Session = Depends(get_db),
+    current_user: Student | None = Depends(get_optional_student),
+) -> list[CampusResponse]:
+    stmt = select(Campus).order_by(Campus.id.asc())
+    can_see_inactive = (
+        include_inactive
+        and current_user is not None
+        and current_user.role == UserRole.SUPER_ADMIN.value
+    )
+    if not can_see_inactive:
+        stmt = stmt.where(Campus.is_active.is_(True))
+
+    campuses = db.scalars(stmt).all()
     return [CampusResponse.model_validate(c) for c in campuses]
 
 
@@ -31,7 +50,7 @@ def get_campus(campus_id: int, db: Session = Depends(get_db)) -> CampusResponse:
     if campus is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="הקמפוס המבוקש לא נמצא",
+            detail="המוסד האקדמי המבוקש לא נמצא",
         )
     return CampusResponse.model_validate(campus)
 
@@ -45,17 +64,25 @@ def get_campus(campus_id: int, db: Session = Depends(get_db)) -> CampusResponse:
 def create_campus(
     payload: CampusCreate,
     db: Session = Depends(get_db),
-    _admin: Student = Depends(require_super_admin),
+    admin: Student = Depends(require_super_admin),
 ) -> CampusResponse:
-    existing = db.scalar(select(Campus).where(Campus.name == payload.name.strip()))
-    if existing is not None:
+    normalized_name = payload.name.strip()
+    normalized_code = payload.code.strip().lower()
+
+    if db.scalar(select(Campus).where(Campus.name == normalized_name)) is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="כבר קיים קמפוס בשם הזה",
+            detail="כבר קיים מוסד אקדמי בשם הזה",
+        )
+    if db.scalar(select(Campus).where(Campus.code == normalized_code)) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="כבר קיים מוסד אקדמי עם הקוד (Slug) הזה",
         )
 
     campus = Campus(
-        name=payload.name.strip(),
+        name=normalized_name,
+        code=normalized_code,
         primary_color=payload.primary_color,
         secondary_color=payload.secondary_color,
         banner_title=payload.banner_title.strip(),
@@ -63,8 +90,19 @@ def create_campus(
         banner_image_url=payload.banner_image_url.strip()
         if payload.banner_image_url and payload.banner_image_url.strip()
         else None,
+        is_active=payload.is_active,
     )
     db.add(campus)
+    db.flush()
+
+    record_audit(
+        db,
+        actor=admin,
+        action="campus.create",
+        entity_type="campus",
+        entity_id=campus.id,
+        details={"name": campus.name, "code": campus.code},
+    )
     db.commit()
     db.refresh(campus)
     return CampusResponse.model_validate(campus)
@@ -73,7 +111,7 @@ def create_campus(
 @router.patch(
     "/{campus_id}",
     response_model=CampusResponse,
-    summary="Update campus branding or banner (super_admin: all fields; union_manager: own campus banner)",
+    summary="Update campus branding, active status, or banner (strictly scoped by role)",
 )
 def update_campus(
     campus_id: int,
@@ -85,7 +123,7 @@ def update_campus(
     if campus is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="הקמפוס המבוקש לא נמצא",
+            detail="המוסד האקדמי המבוקש לא נמצא",
         )
 
     is_super_admin = current_user.role == UserRole.SUPER_ADMIN.value
@@ -97,13 +135,18 @@ def update_campus(
 
     updates = payload.model_dump(exclude_unset=True)
 
-    # Union managers may only edit banner fields (title, subtitle, image_url)
     if not is_super_admin:
-        disallowed = {"name", "primary_color", "secondary_color"} & set(updates.keys())
+        disallowed = {
+            "name",
+            "code",
+            "primary_color",
+            "secondary_color",
+            "is_active",
+        } & set(updates.keys())
         if disallowed:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="עריכת שם קמפוס או צבעי מותג מותרת למנהל מערכת בלבד",
+                detail="פעולה זו מותרת למנהל מערכת בלבד",
             )
 
     if "name" in updates and updates["name"]:
@@ -114,9 +157,21 @@ def update_campus(
         if dup is not None:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="כבר קיים קמפוס בשם הזה",
+                detail="כבר קיים מוסד אקדמי בשם הזה",
             )
         campus.name = new_name
+
+    if "code" in updates and updates["code"]:
+        new_code = updates["code"].strip().lower()
+        dup_code = db.scalar(
+            select(Campus).where(Campus.code == new_code, Campus.id != campus.id)
+        )
+        if dup_code is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="כבר קיים מוסד אקדמי עם הקוד הזה",
+            )
+        campus.code = new_code
 
     for field in ("primary_color", "secondary_color", "banner_title", "banner_subtitle"):
         if field in updates and updates[field] is not None:
@@ -126,7 +181,82 @@ def update_campus(
         val = updates["banner_image_url"]
         campus.banner_image_url = val.strip() if val and val.strip() else None
 
+    action_name = "campus.update"
+    if "is_active" in updates and updates["is_active"] is not None:
+        campus.is_active = updates["is_active"]
+        action_name = "campus.activate" if campus.is_active else "campus.suspend"
+
     db.add(campus)
+    record_audit(
+        db,
+        actor=current_user,
+        action=action_name,
+        entity_type="campus",
+        entity_id=campus.id,
+        details={
+            "campus_name": campus.name,
+            "fields": sorted(updates.keys()),
+            "is_active": campus.is_active,
+        },
+    )
     db.commit()
     db.refresh(campus)
     return CampusResponse.model_validate(campus)
+
+
+@router.delete(
+    "/{campus_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Safe delete a campus requiring exact name confirmation (super_admin only)",
+)
+def delete_campus(
+    campus_id: int,
+    confirm_name: str = Query(..., min_length=1, description="Must match exact campus name"),
+    db: Session = Depends(get_db),
+    admin: Student = Depends(require_super_admin),
+) -> None:
+    campus = db.get(Campus, campus_id)
+    if campus is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="המוסד האקדמי המבוקש לא נמצא",
+        )
+
+    if confirm_name.strip() != campus.name:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="שם האישור אינו תואם בדיוק לשם המוסד האקדמי",
+        )
+
+    # Detach assigned users and campus-scoped benefits cleanly before cascading delete
+    linked_users = db.scalars(select(Student).where(Student.campus_id == campus.id)).all()
+    for user in linked_users:
+        user.campus_id = None
+        db.add(user)
+
+    linked_benefits = db.scalars(
+        select(Benefit).where(Benefit.campus_id == campus.id)
+    ).all()
+    for benefit in linked_benefits:
+        benefit.is_active = False
+        benefit.campus_id = None
+        db.add(benefit)
+
+    campus_name = campus.name
+    campus_code = campus.code
+    db.delete(campus)
+
+    record_audit(
+        db,
+        actor=admin,
+        action="campus.delete",
+        entity_type="campus",
+        entity_id=campus_id,
+        details={
+            "name": campus_name,
+            "code": campus_code,
+            "detached_users": len(linked_users),
+            "archived_benefits": len(linked_benefits),
+        },
+    )
+    db.commit()

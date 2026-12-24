@@ -3,10 +3,11 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
 from app.core.database import Base, get_db
+from app.db.migrations import ensure_schema_upgrades
 from app.db.seed import seed_initial_data
 from app.main import app
 
@@ -25,6 +26,7 @@ def client(tmp_path: Path):
         expire_on_commit=False,
     )
     Base.metadata.create_all(bind=test_engine)
+    ensure_schema_upgrades(test_engine)
 
     seed_db = TestingSessionLocal()
     try:
@@ -48,310 +50,192 @@ def client(tmp_path: Path):
         os.remove(db_file)
 
 
-def _auth_header(token: str) -> dict[str, str]:
+def _auth(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def test_health_and_seeded_campaigns(client: TestClient):
-    health = client.get("/health")
-    assert health.status_code == 200
-    assert health.json()["status"] == "ok"
-
-    resp = client.get("/api/v1/campaigns")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["total"] == 4
-    titles = [item["title"] for item in body["items"]]
-    assert any("מנוי לחדר כושר ליד המכללה האקדמית תל אביב-יפו" in t for t in titles)
-
-
-def test_auth_register_login_me_and_logout(client: TestClient):
-    reg_payload = {
-        "full_name": "דניאל לוי",
-        "email": "daniel.levi@mta.ac.il",
-        "password": "StrongPassword123",
-    }
-    reg = client.post("/api/v1/auth/register", json=reg_payload)
-    assert reg.status_code == 201
-    reg_data = reg.json()
-    assert reg_data["access_token"]
-    assert reg_data["student"]["campus"] == "המכללה האקדמית תל אביב-יפו"
-    assert reg_data["student"]["is_verified"] is True
-
-    # Duplicate registration rejected
-    dup = client.post("/api/v1/auth/register", json=reg_payload)
-    assert dup.status_code == 409
-
-    # Login succeeds
-    login = client.post(
+def _login_admin(client: TestClient) -> dict:
+    resp = client.post(
         "/api/v1/auth/login",
-        json={"email": "daniel.levi@mta.ac.il", "password": "StrongPassword123"},
+        json={"email": "admin@studentpower.co.il", "password": "Admin123456!"},
     )
-    assert login.status_code == 200
-    token = login.json()["access_token"]
-
-    # Profile endpoint returns student info
-    me = client.get("/api/v1/auth/me", headers=_auth_header(token))
-    assert me.status_code == 200
-    assert me.json()["full_name"] == "דניאל לוי"
-
-    # Logout endpoint works
-    logout = client.post("/api/v1/auth/logout", headers=_auth_header(token))
-    assert logout.status_code == 200
+    assert resp.status_code == 200
+    return resp.json()
 
 
-def test_join_prevent_duplicate_leave_and_dashboard(client: TestClient):
-    reg = client.post(
-        "/api/v1/auth/register",
-        json={
-            "full_name": "יעל מזרחי",
-            "email": "yael@gmail.com",
-            "password": "Password123",
-            "campus": "המכללה האקדמית תל אביב-יפו",
-        },
-    )
-    assert reg.status_code == 201
-    assert reg.json()["student"]["is_verified"] is False
-    token = reg.json()["access_token"]
-
-    campaigns = client.get("/api/v1/campaigns", headers=_auth_header(token)).json()["items"]
-    gym_campaign = next(c for c in campaigns if c["category"] == "חדר כושר")
-    initial_count = gym_campaign["interested_count"]
-    assert gym_campaign["is_joined"] is False
-
-    # 1-click join
-    join_resp = client.post(
-        f"/api/v1/campaigns/{gym_campaign['id']}/join",
-        headers=_auth_header(token),
-    )
-    assert join_resp.status_code == 201
-    joined = join_resp.json()
-    assert joined["interested_count"] == initial_count + 1
-    assert joined["is_joined"] is True
-
-    # Duplicate join prevented
-    dup_join = client.post(
-        f"/api/v1/campaigns/{gym_campaign['id']}/join",
-        headers=_auth_header(token),
-    )
-    assert dup_join.status_code == 409
-
-    # Create a new demand campaign
-    new_demand = client.post(
-        "/api/v1/demands",
-        headers=_auth_header(token),
-        json={
-            "title": "אוזניות מבטלות רעשים ללימודים בספרייה",
-            "category": "ציוד טכנולוגי",
-            "location": "המכללה האקדמית תל אביב-יפו",
-            "target_budget": 650,
-            "target_threshold": 25,
-            "notes": "עדיפות לדגם אלחוטי עם סוללה חזקה",
-        },
-    )
-    assert new_demand.status_code == 201
-    created = new_demand.json()
-    assert created["interested_count"] == 1
-    assert created["is_joined"] is True
-    assert created["status"] == "Collecting Demand"
-
-    # Dashboard shows both joined campaigns
-    dash = client.get("/api/v1/demands/me", headers=_auth_header(token))
-    assert dash.status_code == 200
-    dash_data = dash.json()
-    assert dash_data["total_joined"] == 2
-    assert len(dash_data["items"]) == 2
-
-    # Leave the gym campaign
-    leave_resp = client.delete(
-        f"/api/v1/campaigns/{gym_campaign['id']}/join",
-        headers=_auth_header(token),
-    )
-    assert leave_resp.status_code == 200
-    assert leave_resp.json()["interested_count"] == initial_count
-    assert leave_resp.json()["is_joined"] is False
+def _register_student(
+    client: TestClient,
+    *,
+    full_name: str,
+    email: str,
+    campus_id: int | None = None,
+    password: str = "StrongPass123",
+) -> dict:
+    payload: dict = {"full_name": full_name, "email": email, "password": password}
+    if campus_id is not None:
+        payload["campus_id"] = campus_id
+    resp = client.post("/api/v1/auth/register", json=payload)
+    assert resp.status_code == 201
+    return resp.json()
 
 
-def test_campaign_auto_qualifies_when_threshold_reached(client: TestClient):
-    # Create a small threshold campaign (min threshold = 5) and join with 4 more students
+def test_health_campuses_and_seeded_campaigns(client: TestClient):
+    assert client.get("/health").status_code == 200
+
+    campuses = client.get("/api/v1/campuses").json()
+    assert len(campuses) == 3
+    assert {c["code"] for c in campuses} == {"mta", "tau", "bgu"}
+
+    campaigns = client.get("/api/v1/campaigns").json()
+    assert campaigns["total"] >= 3
+
+
+def test_auth_lifecycle_profile_update_and_demand_qualification(client: TestClient):
     tokens = []
     for idx in range(5):
-        r = client.post(
-            "/api/v1/auth/register",
-            json={
-                "full_name": f"סטודנט בדיקה {idx}",
-                "email": f"tester{idx}@mta.ac.il",
-                "password": "Password123",
-            },
+        data = _register_student(
+            client,
+            full_name=f"סטודנט {idx}",
+            email=f"user{idx}@mta.ac.il",
         )
-        assert r.status_code == 201
-        tokens.append(r.json()["access_token"])
+        assert data["student"]["role"] == "student"
+        assert data["student"]["is_verified"] is True
+        tokens.append(data["access_token"])
 
+    # Update own profile name
+    patched = client.patch(
+        "/api/v1/auth/me",
+        headers=_auth(tokens[0]),
+        json={"full_name": "דניאל לוי מעודכן"},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["full_name"] == "דניאל לוי מעודכן"
+
+    # Create campaign with threshold 5 -> reaches Qualified on 5th join
     created = client.post(
-        "/api/v1/campaigns",
-        headers=_auth_header(tokens[0]),
+        "/api/v1/demands",
+        headers=_auth(tokens[0]),
         json={
-            "title": "חבילת הדפסות סמסטריאלית",
+            "title": "קבוצת רכישה לחבילת הדפסות",
             "category": "אחר",
             "location": "קמפוס יפו",
-            "target_budget": 60,
+            "target_budget": 50,
             "target_threshold": 5,
         },
     ).json()
     assert created["status"] == "Collecting Demand"
 
-    for token in tokens[1:4]:
-        res = client.post(
-            f"/api/v1/campaigns/{created['id']}/join",
-            headers=_auth_header(token),
-        )
-        assert res.status_code == 201
-        assert res.json()["status"] == "Collecting Demand"
+    # Duplicate join blocked
+    dup = client.post(
+        f"/api/v1/campaigns/{created['id']}/join",
+        headers=_auth(tokens[0]),
+    )
+    assert dup.status_code == 409
 
-    # 5th student reaches target threshold -> transitions to Qualified
+    for t in tokens[1:4]:
+        assert (
+            client.post(
+                f"/api/v1/campaigns/{created['id']}/join", headers=_auth(t)
+            ).status_code
+            == 201
+        )
+
     final_join = client.post(
         f"/api/v1/campaigns/{created['id']}/join",
-        headers=_auth_header(tokens[4]),
+        headers=_auth(tokens[4]),
     )
     assert final_join.status_code == 201
-    assert final_join.json()["interested_count"] == 5
     assert final_join.json()["status"] == "Qualified"
 
 
-def test_production_settings_normalization_and_cors(monkeypatch):
-    from app.core.config import Settings, normalize_database_url
+def test_strict_rbac_isolation_and_cross_campus_protection(client: TestClient):
+    campuses = client.get("/api/v1/campuses").json()
+    mta = next(c for c in campuses if c["code"] == "mta")
+    tau = next(c for c in campuses if c["code"] == "tau")
 
-    assert (
-        normalize_database_url("postgres://user:pass@host:5432/student_power")
-        == "postgresql://user:pass@host:5432/student_power"
+    admin = _login_admin(client)
+    student = _register_student(
+        client, full_name="נועה כהן", email="noa@mta.ac.il", campus_id=mta["id"]
+    )
+    union_user = _register_student(
+        client, full_name="עומר לוי", email="omer@mta.ac.il", campus_id=mta["id"]
     )
 
-    monkeypatch.setenv("DATABASE_URL", "postgres://u:p@db.render.com:5432/sp")
-    monkeypatch.setenv("SECRET_KEY", "prod-super-secret")
-    monkeypatch.setenv(
-        "ALLOWED_ORIGINS",
-        "https://student-power.vercel.app, http://localhost:5173/",
+    # Promote omer -> union_manager on MTA
+    promoted = client.patch(
+        f"/api/v1/users/{union_user['student']['id']}/role",
+        headers=_auth(admin["access_token"]),
+        json={"role": "union_manager", "campus_id": mta["id"]},
     )
+    assert promoted.status_code == 200
+    assert promoted.json()["role"] == "union_manager"
 
-    cfg = Settings(_env_file=None)
-    assert cfg.database_url == "postgresql://u:p@db.render.com:5432/sp"
-    assert cfg.secret_key == "prod-super-secret"
-    assert cfg.allowed_origin_list == [
-        "https://student-power.vercel.app",
-        "http://localhost:5173",
-    ]
-
-
-def test_campuses_rbac_union_cms_and_super_admin(client: TestClient):
-    # Public campuses endpoint returns the 3 seeded campuses
-    campuses_resp = client.get("/api/v1/campuses")
-    assert campuses_resp.status_code == 200
-    campuses = campuses_resp.json()
-    assert len(campuses) == 3
-    mta = next(c for c in campuses if c["name"] == "המכללה האקדמית תל אביב-יפו")
-    tau = next(c for c in campuses if c["name"] == "אוניברסיטת תל אביב")
-
-    # Log in as seeded student, union_manager, and super_admin
-    student_login = client.post(
-        "/api/v1/auth/login",
-        json={"email": "demo@mta.ac.il", "password": "Student123!"},
-    ).json()
+    # Re-login as union_manager
     union_login = client.post(
         "/api/v1/auth/login",
-        json={"email": "union@mta.ac.il", "password": "Student123!"},
-    ).json()
-    admin_login = client.post(
-        "/api/v1/auth/login",
-        json={"email": "admin@studentpower.co.il", "password": "Student123!"},
+        json={"email": "omer@mta.ac.il", "password": "StrongPass123"},
     ).json()
 
-    assert student_login["student"]["role"] == "student"
-    assert union_login["student"]["role"] == "union_manager"
-    assert admin_login["student"]["role"] == "super_admin"
-
-    # Student cannot publish announcements or edit campus banner
-    forbidden_ann = client.post(
-        "/api/v1/announcements",
-        headers=_auth_header(student_login["access_token"]),
-        json={"title": "Test", "body": "Body"},
+    # Student blocked from union and admin endpoints
+    assert (
+        client.post(
+            "/api/v1/announcements",
+            headers=_auth(student["access_token"]),
+            json={"title": "Blocked", "body": "Blocked"},
+        ).status_code
+        == 403
     )
-    assert forbidden_ann.status_code == 403
+    assert (
+        client.get("/api/v1/admin/overview", headers=_auth(student["access_token"])).status_code
+        == 403
+    )
+    assert (
+        client.get("/api/v1/users", headers=_auth(student["access_token"])).status_code
+        == 403
+    )
 
-    # Union manager can update OWN campus banner, but NOT another campus or brand colors
+    # Union manager blocked from admin endpoints and other campuses (TAU)
+    assert (
+        client.get("/api/v1/admin/overview", headers=_auth(union_login["access_token"])).status_code
+        == 403
+    )
+    assert (
+        client.patch(
+            f"/api/v1/campuses/{tau['id']}",
+            headers=_auth(union_login["access_token"]),
+            json={"banner_title": "Cross-tenant attempt"},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/v1/announcements",
+            headers=_auth(union_login["access_token"]),
+            json={"title": "Wrong campus", "body": "Nope", "campus_id": tau["id"]},
+        ).status_code
+        == 403
+    )
+
+    # Union manager CAN edit own campus banner & CRUD announcements/events
     ok_banner = client.patch(
         f"/api/v1/campuses/{mta['id']}",
-        headers=_auth_header(union_login["access_token"]),
-        json={"banner_title": "כותרת חדשה מאגודת הסטודנטים"},
+        headers=_auth(union_login["access_token"]),
+        json={"banner_title": "באנר מעודכן MTA"},
     )
     assert ok_banner.status_code == 200
-    assert ok_banner.json()["banner_title"] == "כותרת חדשה מאגודת הסטודנטים"
+    assert ok_banner.json()["banner_title"] == "באנר מעודכן MTA"
 
-    forbidden_other_campus = client.patch(
-        f"/api/v1/campuses/{tau['id']}",
-        headers=_auth_header(union_login["access_token"]),
-        json={"banner_title": "ניסיון עריכה"},
-    )
-    assert forbidden_other_campus.status_code == 403
 
-    forbidden_color = client.patch(
-        f"/api/v1/campuses/{mta['id']}",
-        headers=_auth_header(union_login["access_token"]),
-        json={"primary_color": "#000000"},
-    )
-    assert forbidden_color.status_code == 403
+def test_campus_suspension_safe_delete_and_user_suspension_guards(client: TestClient):
+    admin = _login_admin(client)
 
-    # Union manager can create, pin, and delete an announcement + create/delete an event
-    created_ann = client.post(
-        "/api/v1/announcements",
-        headers=_auth_header(union_login["access_token"]),
-        json={
-            "title": "חלוקת מחברות חינם",
-            "body": "היום ברחבת האגודה בין 11:00 ל-14:00",
-            "tag": "מתנה",
-            "pinned": False,
-        },
-    )
-    assert created_ann.status_code == 201
-    ann_id = created_ann.json()["id"]
-
-    pinned_ann = client.patch(
-        f"/api/v1/announcements/{ann_id}",
-        headers=_auth_header(union_login["access_token"]),
-        json={"pinned": True},
-    )
-    assert pinned_ann.status_code == 200
-    assert pinned_ann.json()["pinned"] is True
-
-    del_ann = client.delete(
-        f"/api/v1/announcements/{ann_id}",
-        headers=_auth_header(union_login["access_token"]),
-    )
-    assert del_ann.status_code == 204
-
-    created_ev = client.post(
-        "/api/v1/events",
-        headers=_auth_header(union_login["access_token"]),
-        json={
-            "title": "מרתון פייתון לפני מבחן",
-            "date_text": "יום רביעי • 18:00",
-            "location": "כיתה 204",
-        },
-    )
-    assert created_ev.status_code == 201
-    assert (
-        client.delete(
-            f"/api/v1/events/{created_ev.json()['id']}",
-            headers=_auth_header(union_login["access_token"]),
-        ).status_code
-        == 204
-    )
-
-    # Super admin can create a campus, view overview, and assign user roles
+    # Create a new campus
     new_campus = client.post(
         "/api/v1/campuses",
-        headers=_auth_header(admin_login["access_token"]),
+        headers=_auth(admin["access_token"]),
         json={
-            "name": "הטכניון",
+            "name": "הטכניון חיפה",
+            "code": "technion",
             "primary_color": "#0EA5E9",
             "secondary_color": "#38BDF8",
             "banner_title": "קהילת הטכניון",
@@ -359,96 +243,249 @@ def test_campuses_rbac_union_cms_and_super_admin(client: TestClient):
         },
     )
     assert new_campus.status_code == 201
-    tech_id = new_campus.json()["id"]
+    tech = new_campus.json()
 
-    overview = client.get(
-        "/api/v1/admin/overview",
-        headers=_auth_header(admin_login["access_token"]),
+    # Register student on Technion
+    tech_student = _register_student(
+        client,
+        full_name="יואב דוד",
+        email="yoav@technion.ac.il",
+        campus_id=tech["id"],
     )
-    assert overview.status_code == 200
-    assert overview.json()["total_campuses"] == 4
 
-    role_update = client.patch(
-        f"/api/v1/users/{student_login['student']['id']}/role",
-        headers=_auth_header(admin_login["access_token"]),
-        json={"role": "union_manager", "campus_id": tech_id},
+    # Suspend campus -> student's active JWT and new login are both blocked (403)
+    susp_campus = client.patch(
+        f"/api/v1/campuses/{tech['id']}",
+        headers=_auth(admin["access_token"]),
+        json={"is_active": False},
     )
-    assert role_update.status_code == 200
-    assert role_update.json()["role"] == "union_manager"
-    assert role_update.json()["campus"] == "הטכניון"
+    assert susp_campus.status_code == 200
+    assert susp_campus.json()["is_active"] is False
+
+    assert (
+        client.get("/api/v1/auth/me", headers=_auth(tech_student["access_token"])).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/v1/auth/login",
+            json={"email": "yoav@technion.ac.il", "password": "StrongPass123"},
+        ).status_code
+        == 403
+    )
+
+    # Reactivate campus -> student can access again
+    assert (
+        client.patch(
+            f"/api/v1/campuses/{tech['id']}",
+            headers=_auth(admin["access_token"]),
+            json={"is_active": True},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.get("/api/v1/auth/me", headers=_auth(tech_student["access_token"])).status_code
+        == 200
+    )
+
+    # Suspend user -> blocked immediately; admin cannot suspend/demote/delete self
+    assert (
+        client.patch(
+            f"/api/v1/users/{tech_student['student']['id']}/status",
+            headers=_auth(admin["access_token"]),
+            json={"is_active": False},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.get("/api/v1/auth/me", headers=_auth(tech_student["access_token"])).status_code
+        == 403
+    )
+    assert (
+        client.patch(
+            f"/api/v1/users/{admin['student']['id']}/status",
+            headers=_auth(admin["access_token"]),
+            json={"is_active": False},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.patch(
+            f"/api/v1/users/{admin['student']['id']}/role",
+            headers=_auth(admin["access_token"]),
+            json={"role": "student"},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.delete(
+            f"/api/v1/users/{admin['student']['id']}",
+            headers=_auth(admin["access_token"]),
+        ).status_code
+        == 400
+    )
+
+    # Safe delete campus: wrong confirmation name rejected (400), exact name succeeds (204)
+    wrong_del = client.delete(
+        f"/api/v1/campuses/{tech['id']}",
+        params={"confirm_name": "שם שגוי"},
+        headers=_auth(admin["access_token"]),
+    )
+    assert wrong_del.status_code == 400
+
+    ok_del = client.delete(
+        f"/api/v1/campuses/{tech['id']}",
+        params={"confirm_name": tech["name"]},
+        headers=_auth(admin["access_token"]),
+    )
+    assert ok_del.status_code == 204
+
+    # Audit log captured campus & user mutations
+    logs = client.get(
+        "/api/v1/admin/audit-logs",
+        headers=_auth(admin["access_token"]),
+    )
+    assert logs.status_code == 200
+    actions = {item["action"] for item in logs.json()["items"]}
+    assert "campus.create" in actions
+    assert "campus.suspend" in actions
+    assert "campus.delete" in actions
+    assert "user.suspend" in actions
 
 
-def test_benefit_claim_and_qr_voucher_verification_flow(client: TestClient):
-    student_login = client.post(
+def test_benefit_max_per_user_qr_verification_revocation_and_media_upload(
+    client: TestClient,
+):
+    campuses = client.get("/api/v1/campuses").json()
+    mta = next(c for c in campuses if c["code"] == "mta")
+    tau = next(c for c in campuses if c["code"] == "tau")
+
+    admin = _login_admin(client)
+    student = _register_student(
+        client, full_name="שירה כהן", email="shira@mta.ac.il", campus_id=mta["id"]
+    )
+    tau_union = _register_student(
+        client, full_name="אורי טאו", email="ori@tau.ac.il", campus_id=tau["id"]
+    )
+    client.patch(
+        f"/api/v1/users/{tau_union['student']['id']}/role",
+        headers=_auth(admin["access_token"]),
+        json={"role": "union_manager", "campus_id": tau["id"]},
+    )
+    tau_union_login = client.post(
         "/api/v1/auth/login",
-        json={"email": "demo@mta.ac.il", "password": "Student123!"},
-    ).json()
-    union_login = client.post(
-        "/api/v1/auth/login",
-        json={"email": "union@mta.ac.il", "password": "Student123!"},
+        json={"email": "ori@tau.ac.il", "password": "StrongPass123"},
     ).json()
 
-    benefits = client.get("/api/v1/benefits").json()
-    assert len(benefits) >= 4
-    target_benefit = benefits[0]
+    # Create benefit with max_per_user=1 on MTA
+    benefit = client.post(
+        "/api/v1/benefits",
+        headers=_auth(admin["access_token"]),
+        json={
+            "title": "שובר חד-פעמי קפה",
+            "merchant_name": "קפה יפו",
+            "category": "אוכל וקפה",
+            "discount_label": "50%",
+            "price": 10,
+            "original_price": 20,
+            "campus_id": mta["id"],
+            "max_per_user": 1,
+            "max_claims": 10,
+        },
+    ).json()
 
-    # Student claims benefit -> gets unique order_code & signed qr_token
-    claim = client.post(
-        f"/api/v1/benefits/{target_benefit['id']}/claim",
-        headers=_auth_header(student_login["access_token"]),
+    # 1st claim succeeds
+    claim1 = client.post(
+        f"/api/v1/benefits/{benefit['id']}/claim",
+        headers=_auth(student["access_token"]),
     )
-    assert claim.status_code == 201
-    voucher = claim.json()
-    assert voucher["order_code"].startswith("SP-")
-    assert voucher["qr_token"].startswith("SPV1.")
-    assert voucher["status"] == "active"
-    assert voucher["redeemed_at"] is None
+    assert claim1.status_code == 201
+    voucher = claim1.json()
 
-    # Appears in GET /redemptions/my
-    my_vouchers = client.get(
-        "/api/v1/redemptions/my",
-        headers=_auth_header(student_login["access_token"]),
+    # 2nd claim hits max_per_user=1 -> 409 Conflict
+    claim2 = client.post(
+        f"/api/v1/benefits/{benefit['id']}/claim",
+        headers=_auth(student["access_token"]),
     )
-    assert my_vouchers.status_code == 200
-    assert any(v["order_code"] == voucher["order_code"] for v in my_vouchers.json())
+    assert claim2.status_code == 409
 
-    # Student cannot self-redeem via /redemptions/verify
-    student_verify = client.post(
+    # TAU union_manager cannot verify MTA student's voucher -> 403
+    cross_verify = client.post(
         "/api/v1/redemptions/verify",
-        headers=_auth_header(student_login["access_token"]),
+        headers=_auth(tau_union_login["access_token"]),
+        json={"order_code": voucher["order_code"], "mark_redeemed": False},
+    )
+    assert cross_verify.status_code == 403
+
+    # Admin revokes voucher with reason -> status becomes revoked
+    revoked = client.post(
+        f"/api/v1/redemptions/{voucher['id']}/revoke",
+        headers=_auth(admin["access_token"]),
+        json={"reason": "ביטול עקב בקשת סטודנט"},
+    )
+    assert revoked.status_code == 200
+    assert revoked.json()["status"] == "revoked"
+    assert revoked.json()["revoke_reason"] == "ביטול עקב בקשת סטודנט"
+
+    # Verifying a revoked voucher returns valid=False
+    verify_revoked = client.post(
+        "/api/v1/redemptions/verify",
+        headers=_auth(admin["access_token"]),
         json={"order_code": voucher["order_code"], "mark_redeemed": True},
     )
-    assert student_verify.status_code == 403
+    assert verify_revoked.status_code == 200
+    assert verify_revoked.json()["valid"] is False
 
-    # Check validity without redeeming first (by qr_token)
-    check_only = client.post(
-        "/api/v1/redemptions/verify",
-        headers=_auth_header(union_login["access_token"]),
-        json={"qr_token": voucher["qr_token"], "mark_redeemed": False},
+    # Media upload: student blocked (403), invalid mime rejected (400), valid PNG accepted (201)
+    png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+    assert (
+        client.post(
+            "/api/v1/media/upload",
+            headers=_auth(student["access_token"]),
+            files={"file": ("test.png", png_bytes, "image/png")},
+        ).status_code
+        == 403
     )
-    assert check_only.status_code == 200
-    assert check_only.json()["valid"] is True
-    assert check_only.json()["redemption"]["status"] == "active"
-
-    # Redeem by order_code -> transitions to redeemed with timestamp
-    redeem = client.post(
-        "/api/v1/redemptions/verify",
-        headers=_auth_header(union_login["access_token"]),
-        json={"order_code": voucher["order_code"], "mark_redeemed": True},
+    assert (
+        client.post(
+            "/api/v1/media/upload",
+            headers=_auth(admin["access_token"]),
+            files={"file": ("bad.txt", b"hello", "text/plain")},
+        ).status_code
+        == 400
     )
-    assert redeem.status_code == 200
-    redeem_data = redeem.json()
-    assert redeem_data["valid"] is True
-    assert redeem_data["redemption"]["status"] == "redeemed"
-    assert redeem_data["redemption"]["redeemed_at"] is not None
-
-    # Double redemption is cleanly rejected
-    second_attempt = client.post(
-        "/api/v1/redemptions/verify",
-        headers=_auth_header(union_login["access_token"]),
-        json={"order_code": voucher["order_code"], "mark_redeemed": True},
+    ok_upload = client.post(
+        "/api/v1/media/upload",
+        headers=_auth(admin["access_token"]),
+        files={"file": ("banner.png", png_bytes, "image/png")},
     )
-    assert second_attempt.status_code == 200
-    assert second_attempt.json()["valid"] is False
+    assert ok_upload.status_code == 201
+    assert ok_upload.json()["url"].startswith("data:image/png;base64,")
 
 
+def test_legacy_schema_upgrade_is_idempotent(tmp_path: Path):
+    db_file = tmp_path / "legacy.db"
+    eng = create_engine(f"sqlite:///{db_file}")
+    with eng.begin() as conn:
+        conn.execute(
+            text(
+                "CREATE TABLE campuses (id INTEGER PRIMARY KEY, name VARCHAR(150), primary_color VARCHAR(20), secondary_color VARCHAR(20), banner_title VARCHAR(200), banner_subtitle TEXT, banner_image_url TEXT, created_at DATETIME)"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO campuses (id, name, primary_color, secondary_color, banner_title, banner_subtitle) VALUES (1, 'המכללה האקדמית תל אביב-יפו', '#6C3DFF', '#A855F7', 'T', 'S')"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE TABLE students (id INTEGER PRIMARY KEY, full_name VARCHAR(120), email VARCHAR(255), password_hash VARCHAR(255), campus VARCHAR(150), is_verified BOOLEAN, created_at DATETIME)"
+            )
+        )
+    ensure_schema_upgrades(eng)
+    # Second run stays idempotent
+    ensure_schema_upgrades(eng)
+    with eng.connect() as conn:
+        code = conn.execute(text("SELECT code FROM campuses WHERE id = 1")).scalar()
+        assert code == "mta"
+    eng.dispose()

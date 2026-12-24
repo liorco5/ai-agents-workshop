@@ -17,6 +17,7 @@ class VoucherStatus(str, Enum):
 
     ACTIVE = "active"
     REDEEMED = "redeemed"
+    REVOKED = "revoked"
     EXPIRED = "expired"
 
 
@@ -26,19 +27,23 @@ class Benefit(Base):
     __tablename__ = "benefits"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    title: Mapped[str] = mapped_column(String(200), nullable=False)
-    merchant_name: Mapped[str] = mapped_column(String(140), nullable=False)
-    discount_label: Mapped[str] = mapped_column(String(80), nullable=False)
-    price: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    original_price: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    image_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     campus_id: Mapped[int | None] = mapped_column(
         Integer,
         ForeignKey("campuses.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
     )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    merchant_name: Mapped[str] = mapped_column(String(140), nullable=False)
+    category: Mapped[str] = mapped_column(String(80), nullable=False, default="כללי", index=True)
+    discount_label: Mapped[str] = mapped_column(String(80), nullable=False)
+    price: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    original_price: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    image_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    max_claims: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_per_user: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -79,6 +84,7 @@ class VoucherRedemption(Base):
         default=VoucherStatus.ACTIVE.value,
         index=True,
     )
+    revoke_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -88,6 +94,17 @@ class VoucherRedemption(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    redeemed_by_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("students.id", ondelete="SET NULL"),
+        nullable=True,
+    )
 
-    user: Mapped["Student"] = relationship(back_populates="redemptions")
+    user: Mapped["Student"] = relationship(
+        back_populates="redemptions",
+        foreign_keys=[user_id],
+    )
+    redeemed_by: Mapped["Student | None"] = relationship(
+        foreign_keys=[redeemed_by_id],
+    )
     benefit: Mapped["Benefit"] = relationship(back_populates="redemptions")

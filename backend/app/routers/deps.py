@@ -30,11 +30,28 @@ def _resolve_student_from_token(token: str, db: Session) -> Student | None:
     )
 
 
+def _enforce_active_account(user: Student) -> None:
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="החשבון שלך הושעה. לפרטים נוספים יש לפנות למנהל המערכת.",
+        )
+    if (
+        user.role != UserRole.SUPER_ADMIN.value
+        and user.campus_obj is not None
+        and not user.campus_obj.is_active
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="המוסד האקדמי המשויך לחשבון מושעה זמנית. נסה שוב מאוחר יותר.",
+        )
+
+
 def get_current_student(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> Student:
-    """Require a valid JWT bearer token and return the authenticated user."""
+    """Require a valid JWT bearer token for an active user on an active campus."""
     if credentials is None or not credentials.credentials:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -49,6 +66,8 @@ def get_current_student(
             detail="פג תוקף ההתחברות או שהאסימון אינו תקין. יש להתחבר מחדש.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    _enforce_active_account(student)
     return student
 
 
@@ -56,14 +75,23 @@ def get_optional_student(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> Student | None:
-    """Return the authenticated user if a valid bearer token is provided, else None."""
+    """Return the authenticated active user if a valid bearer token is provided, else None."""
     if credentials is None or not credentials.credentials:
         return None
-    return _resolve_student_from_token(credentials.credentials, db)
+    user = _resolve_student_from_token(credentials.credentials, db)
+    if user is None or not user.is_active:
+        return None
+    if (
+        user.role != UserRole.SUPER_ADMIN.value
+        and user.campus_obj is not None
+        and not user.campus_obj.is_active
+    ):
+        return None
+    return user
 
 
 def require_roles(*allowed_roles: UserRole) -> Callable[[Student], Student]:
-    """Build a FastAPI dependency that enforces RBAC role membership."""
+    """Build a FastAPI dependency that enforces strict RBAC role membership."""
     allowed_values = {role.value for role in allowed_roles}
 
     def _checker(current_user: Student = Depends(get_current_student)) -> Student:
@@ -77,5 +105,7 @@ def require_roles(*allowed_roles: UserRole) -> Callable[[Student], Student]:
     return _checker
 
 
+require_student = require_roles(UserRole.STUDENT)
+require_union_manager = require_roles(UserRole.UNION_MANAGER)
 require_union_or_admin = require_roles(UserRole.UNION_MANAGER, UserRole.SUPER_ADMIN)
 require_super_admin = require_roles(UserRole.SUPER_ADMIN)

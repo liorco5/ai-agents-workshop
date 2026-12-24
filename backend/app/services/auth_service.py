@@ -7,6 +7,7 @@ from app.models.campus import Campus
 from app.models.student import Student, UserRole
 from app.schemas.auth import (
     AuthTokenResponse,
+    ProfileUpdate,
     StudentLogin,
     StudentRegister,
     StudentResponse,
@@ -23,7 +24,7 @@ def _is_academic_email(email: str) -> bool:
 
 
 def serialize_student(student: Student, db: Session | None = None) -> StudentResponse:
-    """Serialize a Student ORM object including role and linked Campus info."""
+    """Serialize a Student/User ORM object including role, is_active, and linked Campus info."""
     campus_obj = student.campus_obj
     if campus_obj is None and db is not None:
         if student.campus_id is not None:
@@ -37,15 +38,18 @@ def serialize_student(student: Student, db: Session | None = None) -> StudentRes
         email=student.email,
         campus=campus_obj.name if campus_obj else student.campus,
         campus_id=campus_obj.id if campus_obj else student.campus_id,
-        role=UserRole(student.role) if student.role in {r.value for r in UserRole} else UserRole.STUDENT,
+        role=UserRole(student.role)
+        if student.role in {r.value for r in UserRole}
+        else UserRole.STUDENT,
         is_verified=student.is_verified,
+        is_active=student.is_active,
         created_at=student.created_at,
         campus_info=CampusResponse.model_validate(campus_obj) if campus_obj else None,
     )
 
 
 def register_student(db: Session, payload: StudentRegister) -> AuthTokenResponse:
-    """Register a new student account linked to a Campus and issue an initial JWT token."""
+    """Register a new student account on an active Campus and issue an initial JWT token."""
     normalized_email = payload.email.strip().lower()
 
     existing = db.scalar(select(Student).where(Student.email == normalized_email))
@@ -61,13 +65,25 @@ def register_student(db: Session, payload: StudentRegister) -> AuthTokenResponse
         if campus_obj is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="הקמפוס שנבחר לא נמצא",
+                detail="המוסד האקדמי שנבחר לא נמצא",
             )
     elif payload.campus:
-        campus_obj = db.scalar(select(Campus).where(Campus.name == payload.campus.strip()))
+        campus_obj = db.scalar(
+            select(Campus).where(Campus.name == payload.campus.strip())
+        )
 
     if campus_obj is None and payload.campus is None:
-        campus_obj = db.scalar(select(Campus).where(Campus.name == DEFAULT_CAMPUS_NAME))
+        campus_obj = db.scalar(
+            select(Campus)
+            .where(Campus.is_active.is_(True))
+            .order_by(Campus.id.asc())
+        )
+
+    if campus_obj is not None and not campus_obj.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="המוסד האקדמי שנבחר אינו פעיל להרשמה כרגע",
+        )
 
     campus_name = (
         campus_obj.name
@@ -83,6 +99,7 @@ def register_student(db: Session, payload: StudentRegister) -> AuthTokenResponse
         campus_id=campus_obj.id if campus_obj else None,
         role=UserRole.STUDENT.value,
         is_verified=_is_academic_email(normalized_email),
+        is_active=True,
     )
     db.add(student)
     db.commit()
@@ -99,7 +116,7 @@ def register_student(db: Session, payload: StudentRegister) -> AuthTokenResponse
 
 
 def authenticate_student(db: Session, payload: StudentLogin) -> AuthTokenResponse:
-    """Authenticate an existing user by email and password."""
+    """Authenticate an active user by email and password."""
     normalized_email = payload.email.strip().lower()
     student = db.scalar(
         select(Student)
@@ -113,6 +130,22 @@ def authenticate_student(db: Session, payload: StudentLogin) -> AuthTokenRespons
             detail="אימייל או סיסמה שגויים",
         )
 
+    if not student.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="החשבון שלך הושעה. לפרטים יש לפנות למנהל המערכת.",
+        )
+
+    if (
+        student.role != UserRole.SUPER_ADMIN.value
+        and student.campus_obj is not None
+        and not student.campus_obj.is_active
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="המוסד האקדמי המשויך לחשבון מושעה זמנית.",
+        )
+
     token = create_access_token(
         subject=student.id,
         extra_claims={"email": student.email, "role": student.role},
@@ -121,6 +154,19 @@ def authenticate_student(db: Session, payload: StudentLogin) -> AuthTokenRespons
         access_token=token,
         student=serialize_student(student, db),
     )
+
+
+def update_own_profile(
+    db: Session,
+    student: Student,
+    payload: ProfileUpdate,
+) -> StudentResponse:
+    """Update the authenticated user's own display name."""
+    student.full_name = payload.full_name.strip()
+    db.add(student)
+    db.commit()
+    db.refresh(student)
+    return serialize_student(student, db)
 
 
 def get_student_by_id(db: Session, student_id: int) -> Student | None:

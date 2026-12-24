@@ -7,6 +7,7 @@ from app.routers.deps import get_current_student
 from app.schemas.auth import (
     AuthTokenResponse,
     LogoutResponse,
+    ProfileUpdate,
     StudentLogin,
     StudentRegister,
     StudentResponse,
@@ -62,3 +63,16 @@ def get_me(
     current_student: Student = Depends(get_current_student),
 ) -> StudentResponse:
     return auth_service.serialize_student(current_student, db)
+
+
+@router.patch(
+    "/me",
+    response_model=StudentResponse,
+    summary="Update the authenticated user's own profile name",
+)
+def patch_me(
+    payload: ProfileUpdate,
+    db: Session = Depends(get_db),
+    current_student: Student = Depends(get_current_student),
+) -> StudentResponse:
+    return auth_service.update_own_profile(db, current_student, payload)

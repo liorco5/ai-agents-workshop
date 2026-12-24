@@ -1,14 +1,19 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Navigate } from 'react-router-dom';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
+  Ban,
   BarChart3,
   Building2,
   CheckCircle2,
+  ClipboardList,
   Gift,
-  Loader2,
+  PauseCircle,
+  PlayCircle,
   Plus,
   QrCode,
   Save,
+  Search,
+  Settings,
   Shield,
   ShoppingBag,
   Trash2,
@@ -16,107 +21,226 @@ import {
 } from 'lucide-react';
 import { listCampaigns } from '../api/campaigns';
 import {
+  adminDeleteCampaign,
+  adminUpdateCampaign,
   createBenefit,
   createCampus,
   deleteBenefit,
+  deleteCampusSafe,
+  deleteUser,
   fetchAdminOverview,
+  fetchAuditLogs,
   listAllUsers,
   listBenefits,
   listCampuses,
+  listRedemptions,
+  revokeVoucher,
+  updateBenefit,
   updateCampus,
   updateUserRole,
+  updateUserStatus,
+  verifyVoucher,
 } from '../api/portal';
+import { ConfirmModal } from '../components/common/ConfirmModal';
+import { ImageUploader } from '../components/common/ImageUploader';
+import { EmptyState, TableSkeleton } from '../components/common/Skeleton';
 import { StatusBadge } from '../components/common/StatusBadge';
 import {
   PortalLayout,
   type SidebarNavItem,
 } from '../components/layout/PortalLayout';
+import { VoucherStatusBadge } from '../components/portal/DigitalVoucherModal';
 import { useAuth } from '../context/authContextStore';
+import { useToast } from '../context/toastStore';
 import type {
   AdminOverview,
+  AuditLogPage,
   Benefit,
   Campaign,
+  CampaignStatus,
   Campus,
   Student,
   UserRole,
+  VoucherRedemption,
+  VoucherStatus,
 } from '../types';
 
-type AdminTab = 'overview' | 'campuses' | 'users' | 'global';
+type AdminSection =
+  | 'dashboard'
+  | 'campuses'
+  | 'users'
+  | 'content'
+  | 'vouchers'
+  | 'audit'
+  | 'settings';
+
+const VALID_SECTIONS = new Set<AdminSection>([
+  'dashboard',
+  'campuses',
+  'users',
+  'content',
+  'vouchers',
+  'audit',
+  'settings',
+]);
 
 export function AdminDashboardPage() {
-  const { student, isAuthenticated, isLoading: authLoading, refreshProfile } =
-    useAuth();
+  const { student, refreshProfile } = useAuth();
+  const toast = useToast();
+  const navigate = useNavigate();
+  const { section } = useParams<{ section?: string }>();
 
-  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const activeTab: AdminSection =
+    section && VALID_SECTIONS.has(section as AdminSection)
+      ? (section as AdminSection)
+      : 'dashboard';
+
+  const setActiveTab = (next: AdminSection) => {
+    navigate(next === 'dashboard' ? '/admin' : `/admin/${next}`);
+  };
+
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [campuses, setCampuses] = useState<Campus[]>([]);
   const [users, setUsers] = useState<Student[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [benefits, setBenefits] = useState<Benefit[]>([]);
+  const [redemptions, setRedemptions] = useState<VoucherRedemption[]>([]);
+  const [auditPage, setAuditPage] = useState<AuditLogPage | null>(null);
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
-  // Add Campus Form
+  // Filters
+  const [userSearch, setUserSearch] = useState('');
+  const [userRoleFilter, setUserRoleFilter] = useState<UserRole | ''>('');
+  const [userCampusFilter, setUserCampusFilter] = useState<number | ''>('');
+
+  const [voucherSearch, setVoucherSearch] = useState('');
+  const [voucherStatusFilter, setVoucherStatusFilter] = useState<VoucherStatus | ''>('');
+
+  const [auditPageNum, setAuditPageNum] = useState(1);
+  const [auditEntityFilter, setAuditEntityFilter] = useState('');
+  const [auditActorFilter, setAuditActorFilter] = useState('');
+
+  // Confirm Modal (supports typed match & reason)
+  const [confirmModal, setConfirmModal] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    tone?: 'danger' | 'warning';
+    confirmTextToMatch?: string;
+    confirmInputLabel?: string;
+    reasonPromptLabel?: string;
+    onConfirm: (reason?: string) => Promise<void>;
+  } | null>(null);
+
+  // Create Campus Form
   const [newCampusName, setNewCampusName] = useState('');
+  const [newCampusCode, setNewCampusCode] = useState('');
   const [newPrimary, setNewPrimary] = useState('#6C3DFF');
   const [newSecondary, setNewSecondary] = useState('#A855F7');
   const [newBannerTitle, setNewBannerTitle] = useState('');
   const [newBannerSubtitle, setNewBannerSubtitle] = useState('');
+  const [newBannerImage, setNewBannerImage] = useState('');
 
-  // Editable Campus Color Drafts
+  // Editable Campus Drafts
   const [campusDrafts, setCampusDrafts] = useState<
-    Record<number, { primary_color: string; secondary_color: string; banner_title: string }>
+    Record<
+      number,
+      {
+        name: string;
+        code: string;
+        primary_color: string;
+        secondary_color: string;
+        banner_title: string;
+      }
+    >
   >({});
 
-  // Editable User Role Drafts
+  // Editable User Drafts
   const [roleDrafts, setRoleDrafts] = useState<
     Record<number, { role: UserRole; campus_id: number | null }>
   >({});
 
-  // Global Benefit Form
+  // Create Global/Campus Benefit Form
   const [benTitle, setBenTitle] = useState('');
   const [benMerchant, setBenMerchant] = useState('');
+  const [benCategory, setBenCategory] = useState('כללי');
   const [benDiscount, setBenDiscount] = useState('');
   const [benPrice, setBenPrice] = useState('0');
   const [benOrig, setBenOrig] = useState('0');
+  const [benCampusId, setBenCampusId] = useState<string>('');
   const [benDesc, setBenDesc] = useState('');
+  const [benImage, setBenImage] = useState('');
 
-  const notify = (msg: string) => {
-    setToast(msg);
-    setError(null);
-    window.setTimeout(() => {
-      setToast((curr) => (curr === msg ? null : curr));
-    }, 4000);
-  };
-
-  useEffect(() => {
-    if (!isAuthenticated || student?.role !== 'super_admin') return;
-    let active = true;
-
-    Promise.all([
+  const reloadCoreData = useCallback(async () => {
+    const [ov, cmp, usr, camp, ben, red] = await Promise.all([
       fetchAdminOverview(),
-      listCampuses(),
+      listCampuses(true),
       listAllUsers(),
       listCampaigns(),
       listBenefits(undefined, true),
+      listRedemptions(),
+    ]);
+    setOverview(ov);
+    setCampuses(cmp);
+    setUsers(usr);
+    setCampaigns(camp.items);
+    setBenefits(ben);
+    setRedemptions(red);
+
+    const cDrafts: typeof campusDrafts = {};
+    cmp.forEach((c) => {
+      cDrafts[c.id] = {
+        name: c.name,
+        code: c.code,
+        primary_color: c.primary_color,
+        secondary_color: c.secondary_color,
+        banner_title: c.banner_title,
+      };
+    });
+    setCampusDrafts(cDrafts);
+
+    const uDrafts: typeof roleDrafts = {};
+    usr.forEach((u) => {
+      uDrafts[u.id] = { role: u.role, campus_id: u.campus_id };
+    });
+    setRoleDrafts(uDrafts);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      fetchAdminOverview(),
+      listCampuses(true),
+      listAllUsers(),
+      listCampaigns(),
+      listBenefits(undefined, true),
+      listRedemptions(),
     ])
-      .then(([ov, cmp, usr, camp, ben]) => {
+      .then(([ov, cmp, usr, camp, ben, red]) => {
         if (!active) return;
         setOverview(ov);
         setCampuses(cmp);
         setUsers(usr);
         setCampaigns(camp.items);
         setBenefits(ben);
+        setRedemptions(red);
 
         const cDrafts: Record<
           number,
-          { primary_color: string; secondary_color: string; banner_title: string }
+          {
+            name: string;
+            code: string;
+            primary_color: string;
+            secondary_color: string;
+            banner_title: string;
+          }
         > = {};
         cmp.forEach((c) => {
           cDrafts[c.id] = {
+            name: c.name,
+            code: c.code,
             primary_color: c.primary_color,
             secondary_color: c.secondary_color,
             banner_title: c.banner_title,
@@ -124,55 +248,55 @@ export function AdminDashboardPage() {
         });
         setCampusDrafts(cDrafts);
 
-        const uDrafts: Record<number, { role: UserRole; campus_id: number | null }> = {};
+        const uDrafts: Record<number, { role: UserRole; campus_id: number | null }> =
+          {};
         usr.forEach((u) => {
           uDrafts[u.id] = { role: u.role, campus_id: u.campus_id };
         });
         setRoleDrafts(uDrafts);
       })
       .catch(() => {
-        if (!active) return;
+        if (active) toast.error('שגיאה בטעינת נתוני מערכת');
       })
       .finally(() => {
         if (active) setIsLoading(false);
       });
-
     return () => {
       active = false;
     };
-  }, [isAuthenticated, student?.role]);
+  }, [toast]);
 
-  if (authLoading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F8F6F3] text-slate-500">
-        <Loader2 className="ml-2 h-5 w-5 animate-spin text-[#6C3DFF]" />
-        <span>טוען ממשק ניהול מערכת...</span>
-      </div>
-    );
-  }
+  useEffect(() => {
+    if (activeTab !== 'audit') return;
+    let active = true;
+    fetchAuditLogs({
+      page: auditPageNum,
+      page_size: 15,
+      entity_type: auditEntityFilter || undefined,
+      actor_email: auditActorFilter || undefined,
+    })
+      .then((res) => {
+        if (active) setAuditPage(res);
+      })
+      .catch(() => {
+        if (active) toast.error('שגיאה בטעינת יומן הפעילות');
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeTab, auditPageNum, auditEntityFilter, auditActorFilter, toast]);
 
-  if (!isAuthenticated || !student) {
-    return <Navigate to="/login" state={{ from: '/admin' }} replace />;
-  }
-
-  if (student.role !== 'super_admin') {
-    return (
-      <Navigate
-        to={student.role === 'union_manager' ? '/union' : '/portal'}
-        replace
-      />
-    );
-  }
+  if (!student) return null;
 
   const navItems: SidebarNavItem[] = [
     {
-      id: 'overview',
-      label: 'סקירה ו-KPIs',
+      id: 'dashboard',
+      label: 'דשבורד מערכת',
       icon: <BarChart3 className="h-4 w-4" />,
     },
     {
       id: 'campuses',
-      label: 'ניהול קמפוסים (White-Label)',
+      label: 'ניהול מוסדות אקדמיים',
       badge: campuses.length,
       icon: <Building2 className="h-4 w-4" />,
     },
@@ -183,97 +307,140 @@ export function AdminDashboardPage() {
       icon: <Users className="h-4 w-4" />,
     },
     {
-      id: 'global',
-      label: 'קמפיינים והטבות גלובליות',
-      badge: benefits.length,
+      id: 'content',
+      label: 'הטבות וקמפיינים',
+      badge: benefits.length + campaigns.length,
       icon: <Gift className="h-4 w-4" />,
+    },
+    {
+      id: 'vouchers',
+      label: 'שוברים ומימושים',
+      badge: redemptions.length,
+      icon: <QrCode className="h-4 w-4" />,
+    },
+    {
+      id: 'audit',
+      label: 'יומן פעילות (Audit Log)',
+      icon: <ClipboardList className="h-4 w-4" />,
+    },
+    {
+      id: 'settings',
+      label: 'הגדרות מערכת',
+      icon: <Settings className="h-4 w-4" />,
     },
   ];
 
+  // Filtered Views
+  const filteredUsers = users.filter((u) => {
+    if (userRoleFilter && u.role !== userRoleFilter) return false;
+    if (userCampusFilter && u.campus_id !== userCampusFilter) return false;
+    if (userSearch.trim()) {
+      const q = userSearch.trim().toLowerCase();
+      if (
+        !u.full_name.toLowerCase().includes(q) &&
+        !u.email.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  const filteredVouchers = redemptions.filter((v) => {
+    if (voucherStatusFilter && v.status !== voucherStatusFilter) return false;
+    if (voucherSearch.trim()) {
+      const q = voucherSearch.trim().toLowerCase();
+      if (
+        !v.order_code.toLowerCase().includes(q) &&
+        !v.student_email.toLowerCase().includes(q) &&
+        !v.student_name.toLowerCase().includes(q) &&
+        !v.merchant_name.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  // --- Campus Actions ---
   const handleAddCampus = async (e: FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
-    setError(null);
     try {
       const created = await createCampus({
         name: newCampusName,
+        code: newCampusCode,
         primary_color: newPrimary,
         secondary_color: newSecondary,
         banner_title: newBannerTitle || `קהילת הסטודנטים של ${newCampusName}`,
         banner_subtitle:
           newBannerSubtitle || 'הטבות בלעדיות, רכישות קבוצתיות ועדכוני האגודה.',
+        banner_image_url: newBannerImage || undefined,
       });
-      setCampuses((prev) => [...prev, created]);
-      setCampusDrafts((prev) => ({
-        ...prev,
-        [created.id]: {
-          primary_color: created.primary_color,
-          secondary_color: created.secondary_color,
-          banner_title: created.banner_title,
-        },
-      }));
+      await reloadCoreData();
       setNewCampusName('');
+      setNewCampusCode('');
       setNewBannerTitle('');
       setNewBannerSubtitle('');
-      notify(`הקמפוס "${created.name}" נוסף בהצלחה!`);
+      setNewBannerImage('');
+      toast.success(`המוסד "${created.name}" נוסף בהצלחה`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'שגיאה ביצירת הקמפוס');
+      toast.error(err instanceof Error ? err.message : 'שגיאה ביצירת מוסד אקדמי');
     } finally {
       setIsSaving(false);
     }
   };
 
-  const handleSaveCampusBrand = async (campusId: number) => {
+  const handleSaveCampus = async (campusId: number) => {
     const draft = campusDrafts[campusId];
     if (!draft) return;
     setIsSaving(true);
-    setError(null);
     try {
-      const updated = await updateCampus(campusId, draft);
-      setCampuses((prev) =>
-        prev.map((c) => (c.id === updated.id ? updated : c)),
-      );
+      await updateCampus(campusId, draft);
+      await reloadCoreData();
       await refreshProfile();
-      notify(`צבעי ומיתוג "${updated.name}" עודכנו!`);
+      toast.success('פרטי ומיתוג המוסד עודכנו');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'שגיאה בעדכון הקמפוס');
+      toast.error(err instanceof Error ? err.message : 'שגיאה בעדכון המוסד');
     } finally {
       setIsSaving(false);
     }
   };
 
+  // --- User Actions ---
   const handleSaveUserRole = async (userId: number) => {
     const draft = roleDrafts[userId];
     if (!draft) return;
     setIsSaving(true);
-    setError(null);
     try {
       const updated = await updateUserRole(userId, {
         role: draft.role,
         campus_id: draft.campus_id ?? undefined,
       });
       setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
-      notify(`תפקיד המשתמש ${updated.full_name} עודכן ל-${updated.role}`);
+      toast.success(`הרשאות ${updated.full_name} עודכנו בהצלחה`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'שגיאה בעדכון התפקיד');
+      toast.error(err instanceof Error ? err.message : 'שגיאה בעדכון תפקיד');
     } finally {
       setIsSaving(false);
     }
   };
 
-  const handleAddGlobalBenefit = async (e: FormEvent) => {
+  // --- Benefit Actions ---
+  const handleCreateBenefit = async (e: FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
-    setError(null);
     try {
       const created = await createBenefit({
         title: benTitle,
         merchant_name: benMerchant,
+        category: benCategory,
         discount_label: benDiscount,
         price: Number(benPrice) || 0,
         original_price: Number(benOrig) || 0,
         description: benDesc,
-        campus_id: null,
+        image_url: benImage || undefined,
+        campus_id: benCampusId ? Number(benCampusId) : null,
       });
       setBenefits((prev) => [created, ...prev]);
       setBenTitle('');
@@ -282,38 +449,31 @@ export function AdminDashboardPage() {
       setBenPrice('0');
       setBenOrig('0');
       setBenDesc('');
-      notify('הטבה גלובלית נוספה לכל הקמפוסים!');
+      setBenImage('');
+      toast.success('ההטבה פורסמה בהצלחה');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'שגיאה ביצירת ההטבה');
+      toast.error(err instanceof Error ? err.message : 'שגיאה ביצירת ההטבה');
     } finally {
       setIsSaving(false);
-    }
-  };
-
-  const handleDeleteBenefit = async (id: number) => {
-    try {
-      await deleteBenefit(id);
-      setBenefits((prev) => prev.filter((b) => b.id !== id));
-      notify('ההטבה הוסרה');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'שגיאה במחיקת ההטבה');
     }
   };
 
   return (
     <PortalLayout
       workspaceLabel="Super Admin Console"
+      roleLabel="מנהל מערכת"
+      sidebarTheme="executive"
       navItems={navItems}
       activeNavId={activeTab}
-      onSelectNav={(id) => setActiveTab(id as AdminTab)}
+      onSelectNav={(id) => setActiveTab(id as AdminSection)}
       topBarContent={
         <div className="flex items-center justify-between gap-3">
           <div>
             <h1 className="text-lg font-black text-[#0F0F17] sm:text-xl">
-              לוח בקרה ראשי — Super Admin
+              קונסולת ניהול ראשית — Student Power
             </h1>
             <p className="text-xs text-slate-500">
-              ניהול ריבוי קמפוסים, הקצאת תפקידים, קמפיינים ושוברי QR
+              שליטה מרכזית במוסדות, הרשאות, שוברים, קמפיינים ויומן ביקורת
             </p>
           </div>
           <span className="hidden items-center gap-1.5 rounded-full bg-[#EDE7FF] px-3.5 py-1 text-xs font-extrabold text-[#6C3DFF] sm:inline-flex">
@@ -324,54 +484,33 @@ export function AdminDashboardPage() {
       }
     >
       <div className="space-y-6">
-        {toast && (
-          <div
-            role="status"
-            className="flex items-center gap-2 rounded-2xl border border-[#DDD6FE] bg-[#EDE7FF] px-4 py-3 text-sm font-bold text-[#6C3DFF]"
-          >
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-            <span>{toast}</span>
-          </div>
-        )}
-        {error && (
-          <div
-            role="alert"
-            className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-700"
-          >
-            {error}
-          </div>
-        )}
-
         {isLoading ? (
-          <div className="sp-card flex items-center justify-center py-16 text-slate-500">
-            <Loader2 className="ml-2 h-5 w-5 animate-spin text-[#6C3DFF]" />
-            <span>טוען נתוני מערכת...</span>
-          </div>
+          <TableSkeleton rows={6} />
         ) : (
           <>
-            {/* KPI OVERVIEW */}
-            {activeTab === 'overview' && overview && (
+            {/* SYSTEM DASHBOARD KPIs */}
+            {activeTab === 'dashboard' && overview && (
               <div className="space-y-6">
                 <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
                   {[
                     {
-                      label: 'סה״כ משתמשים',
-                      value: overview.total_users,
+                      label: 'משתמשים פעילים / סה״כ',
+                      value: `${overview.active_users} / ${overview.total_users}`,
                       icon: <Users className="h-5 w-5" />,
                     },
                     {
                       label: 'קמפוסים פעילים',
-                      value: overview.total_campuses,
+                      value: `${overview.active_campuses} / ${overview.total_campuses}`,
                       icon: <Building2 className="h-5 w-5" />,
                     },
                     {
-                      label: 'הבעות עניין בקמפיינים',
-                      value: overview.total_demands,
+                      label: 'קמפיינים וביקושים',
+                      value: `${overview.total_campaigns} (${overview.total_demands} הצטרפויות)`,
                       icon: <ShoppingBag className="h-5 w-5" />,
                     },
                     {
-                      label: 'שוברי QR שהופקו',
-                      value: `${overview.total_redemptions} (${overview.redeemed_vouchers} מומשו)`,
+                      label: 'שוברי QR (מומשו / סה״כ)',
+                      value: `${overview.redeemed_vouchers} / ${overview.total_redemptions}`,
                       icon: <QrCode className="h-5 w-5" />,
                     },
                   ].map((kpi) => (
@@ -382,64 +521,102 @@ export function AdminDashboardPage() {
                       <p className="mt-3 text-xs font-bold text-slate-500">
                         {kpi.label}
                       </p>
-                      <p className="mt-1 text-2xl font-black text-[#0F0F17]">
+                      <p className="mt-1 text-xl font-black text-[#0F0F17]">
                         {kpi.value}
                       </p>
                     </div>
                   ))}
                 </div>
 
-                <div className="grid gap-5 md:grid-cols-3">
-                  {campuses.map((c) => (
-                    <div key={c.id} className="sp-card overflow-hidden">
-                      <div
-                        className="h-20 p-4 text-white"
-                        style={{
-                          background: `linear-gradient(135deg, ${c.primary_color}, ${c.secondary_color})`,
-                        }}
-                      >
-                        <p className="text-sm font-black">{c.name}</p>
-                        <p dir="ltr" className="mt-1 font-mono text-[11px] opacity-85">
-                          {c.primary_color} → {c.secondary_color}
-                        </p>
-                      </div>
-                      <div className="p-4">
-                        <p className="text-xs font-bold text-[#0F0F17]">
-                          {c.banner_title}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
+                {/* Per-Campus Breakdown Table */}
+                <div className="sp-card overflow-hidden">
+                  <div className="border-b border-[#EAE6DF] px-6 py-4">
+                    <h2 className="text-base font-black text-[#0F0F17]">
+                      פילוח פעילות לפי מוסד אקדמי
+                    </h2>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-right text-sm">
+                      <thead className="bg-[#F8F6F3] text-xs font-extrabold text-slate-500">
+                        <tr>
+                          <th className="px-5 py-3.5">מוסד אקדמי</th>
+                          <th className="px-5 py-3.5">קוד</th>
+                          <th className="px-5 py-3.5">סטטוס</th>
+                          <th className="px-5 py-3.5">סטודנטים</th>
+                          <th className="px-5 py-3.5">שוברים שהופקו</th>
+                          <th className="px-5 py-3.5">שוברים שמומשו</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EAE6DF]">
+                        {overview.campus_breakdown.map((row) => (
+                          <tr key={row.campus_id}>
+                            <td className="px-5 py-3.5 font-bold text-[#0F0F17]">
+                              <span className="inline-flex items-center gap-2">
+                                <span
+                                  className="h-3 w-3 rounded-full"
+                                  style={{ backgroundColor: row.primary_color }}
+                                />
+                                {row.campus_name}
+                              </span>
+                            </td>
+                            <td dir="ltr" className="px-5 py-3.5 text-right font-mono text-xs">
+                              {row.code}
+                            </td>
+                            <td className="px-5 py-3.5">
+                              {row.is_active ? (
+                                <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-extrabold text-[#10B981]">
+                                  פעיל
+                                </span>
+                              ) : (
+                                <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-extrabold text-[#EF4444]">
+                                  מושעה
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-5 py-3.5 font-bold">{row.student_count}</td>
+                            <td className="px-5 py-3.5 font-bold">{row.voucher_count}</td>
+                            <td className="px-5 py-3.5 font-bold text-[#6C3DFF]">
+                              {row.redeemed_count}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
             )}
 
-            {/* MULTI-CAMPUS WHITE-LABEL MANAGEMENT */}
+            {/* CAMPUS LIFECYCLE MANAGEMENT */}
             {activeTab === 'campuses' && (
               <div className="grid gap-6 lg:grid-cols-12">
                 <form
                   onSubmit={handleAddCampus}
-                  className="sp-card space-y-4 p-6 lg:col-span-5"
+                  className="sp-card space-y-3.5 p-6 lg:col-span-5"
                 >
                   <h2 className="text-lg font-black text-[#0F0F17]">
-                    הוספת קמפוס White-Label חדש
+                    הוספת מוסד אקדמי חדש
                   </h2>
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700">
-                      שם מוסד הלימודים *
-                    </label>
-                    <input
-                      id="admin-new-campus-name"
-                      required
-                      value={newCampusName}
-                      onChange={(e) => setNewCampusName(e.target.value)}
-                      placeholder="לדוגמה: הטכניון"
-                      className="sp-input"
-                    />
-                  </div>
+                  <input
+                    id="admin-new-campus-name"
+                    required
+                    value={newCampusName}
+                    onChange={(e) => setNewCampusName(e.target.value)}
+                    placeholder="שם המוסד האקדמי *"
+                    className="sp-input"
+                  />
+                  <input
+                    id="admin-new-campus-code"
+                    required
+                    dir="ltr"
+                    value={newCampusCode}
+                    onChange={(e) => setNewCampusCode(e.target.value)}
+                    placeholder="slug / code (e.g. technion) *"
+                    className="sp-input text-left font-mono"
+                  />
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="mb-1 block text-xs font-bold text-slate-700">
+                      <label className="mb-1 block text-xs font-bold text-slate-600">
                         צבע ראשי
                       </label>
                       <div className="flex items-center gap-2">
@@ -447,7 +624,7 @@ export function AdminDashboardPage() {
                           type="color"
                           value={newPrimary}
                           onChange={(e) => setNewPrimary(e.target.value)}
-                          className="h-10 w-12 cursor-pointer rounded-xl border border-[#EAE6DF]"
+                          className="h-10 w-11 cursor-pointer rounded-xl border border-[#EAE6DF]"
                         />
                         <input
                           dir="ltr"
@@ -458,7 +635,7 @@ export function AdminDashboardPage() {
                       </div>
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-bold text-slate-700">
+                      <label className="mb-1 block text-xs font-bold text-slate-600">
                         צבע משני
                       </label>
                       <div className="flex items-center gap-2">
@@ -466,7 +643,7 @@ export function AdminDashboardPage() {
                           type="color"
                           value={newSecondary}
                           onChange={(e) => setNewSecondary(e.target.value)}
-                          className="h-10 w-12 cursor-pointer rounded-xl border border-[#EAE6DF]"
+                          className="h-10 w-11 cursor-pointer rounded-xl border border-[#EAE6DF]"
                         />
                         <input
                           dir="ltr"
@@ -490,6 +667,11 @@ export function AdminDashboardPage() {
                     placeholder="כותרת משנה לבאנר"
                     className="sp-input resize-none"
                   />
+                  <ImageUploader
+                    label="תמונת באנר (אופציונלי)"
+                    value={newBannerImage}
+                    onChange={setNewBannerImage}
+                  />
                   <button
                     id="admin-create-campus-btn"
                     type="submit"
@@ -497,132 +679,176 @@ export function AdminDashboardPage() {
                     className="sp-btn-primary flex w-full items-center justify-center gap-2 py-3 text-sm cursor-pointer"
                   >
                     <Plus className="h-4 w-4" />
-                    <span>הוסף קמפוס</span>
+                    <span>הוסף מוסד אקדמי</span>
                   </button>
                 </form>
 
                 <div className="space-y-4 lg:col-span-7">
                   <h2 className="text-lg font-black text-[#0F0F17]">
-                    עריכת צבעי מותג לקמפוסים קיימים
+                    מוסדות אקדמיים קיימים ({campuses.length})
                   </h2>
                   {campuses.map((c) => {
                     const draft = campusDrafts[c.id] || {
+                      name: c.name,
+                      code: c.code,
                       primary_color: c.primary_color,
                       secondary_color: c.secondary_color,
                       banner_title: c.banner_title,
                     };
                     return (
-                      <div key={c.id} className="sp-card space-y-3 p-5">
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="flex items-center gap-3">
+                      <div key={c.id} className="sp-card space-y-3.5 p-5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5">
                             <span
                               className="h-8 w-8 rounded-xl shadow-xs"
                               style={{
                                 background: `linear-gradient(135deg, ${draft.primary_color}, ${draft.secondary_color})`,
                               }}
                             />
-                            <h3 className="text-base font-extrabold text-[#0F0F17]">
-                              {c.name}
-                            </h3>
+                            <div>
+                              <h3 className="text-base font-extrabold text-[#0F0F17]">
+                                {c.name}
+                              </h3>
+                              <span className="text-xs font-mono text-slate-400">
+                                {c.code}
+                              </span>
+                            </div>
+                            {!c.is_active && (
+                              <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-extrabold text-[#EF4444]">
+                                מושעה
+                              </span>
+                            )}
                           </div>
-                          <button
-                            type="button"
-                            disabled={isSaving}
-                            onClick={() => void handleSaveCampusBrand(c.id)}
-                            className="sp-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs cursor-pointer"
-                          >
-                            <Save className="h-3.5 w-3.5" />
-                            <span>שמור</span>
-                          </button>
+
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={isSaving}
+                              onClick={() => void handleSaveCampus(c.id)}
+                              className="sp-btn-primary inline-flex items-center gap-1 px-3 py-1.5 text-xs cursor-pointer"
+                            >
+                              <Save className="h-3.5 w-3.5" />
+                              <span>שמור</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setConfirmModal({
+                                  title: c.is_active
+                                    ? 'השעיית מוסד אקדמי'
+                                    : 'הפעלת מוסד אקדמי מחדש',
+                                  description: c.is_active
+                                    ? `השעיית "${c.name}" תמנע כניסה של סטודנטים ומנהלי אגודה של מוסד זה מבלי למחוק נתונים.`
+                                    : `הפעלת "${c.name}" תחזיר את הגישה המלאה לסטודנטים ולמנהלי האגודה.`,
+                                  confirmLabel: c.is_active ? 'השעה מוסד' : 'הפעל מוסד',
+                                  tone: c.is_active ? 'warning' : 'danger',
+                                  onConfirm: async () => {
+                                    await updateCampus(c.id, { is_active: !c.is_active });
+                                    await reloadCoreData();
+                                    toast.success(
+                                      c.is_active ? 'המוסד הושעה' : 'המוסד הופעל מחדש',
+                                    );
+                                  },
+                                })
+                              }
+                              className="sp-btn-secondary inline-flex items-center gap-1 px-3 py-1.5 text-xs cursor-pointer"
+                            >
+                              {c.is_active ? (
+                                <>
+                                  <PauseCircle className="h-3.5 w-3.5 text-[#F59E0B]" />
+                                  <span>השעה</span>
+                                </>
+                              ) : (
+                                <>
+                                  <PlayCircle className="h-3.5 w-3.5 text-[#10B981]" />
+                                  <span>הפעל</span>
+                                </>
+                              )}
+                            </button>
+                            <button
+                              id={`admin-delete-campus-${c.id}`}
+                              type="button"
+                              onClick={() =>
+                                setConfirmModal({
+                                  title: 'מחיקה בטוחה של מוסד אקדמי',
+                                  description:
+                                    'פעולה זו תמחק את המוסד, תסיר את ההודעות והאירועים המקומיים ותנתק את המשתמשים המשויכים אליו. פעולה זו בלתי הפיכה.',
+                                  confirmLabel: 'מחק מוסד לצמיתות',
+                                  tone: 'danger',
+                                  confirmTextToMatch: c.name,
+                                  confirmInputLabel: 'הקלידו את שם המוסד המדויק לאישור:',
+                                  onConfirm: async () => {
+                                    await deleteCampusSafe(c.id, c.name);
+                                    await reloadCoreData();
+                                    toast.success(`המוסד "${c.name}" נמחק בהצלחה`);
+                                  },
+                                })
+                              }
+                              className="rounded-xl border border-red-200 bg-red-50 p-2 text-[#EF4444] hover:bg-red-100 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         </div>
 
                         <div className="grid gap-3 sm:grid-cols-3">
-                          <div>
-                            <label className="mb-1 block text-[11px] font-bold text-slate-500">
-                              צבע ראשי
-                            </label>
-                            <div className="flex items-center gap-2">
-                              <input
-                                type="color"
-                                value={draft.primary_color}
-                                onChange={(e) =>
-                                  setCampusDrafts((prev) => ({
-                                    ...prev,
-                                    [c.id]: {
-                                      ...draft,
-                                      primary_color: e.target.value,
-                                    },
-                                  }))
-                                }
-                                className="h-9 w-10 cursor-pointer rounded-lg border border-[#EAE6DF]"
-                              />
-                              <input
-                                dir="ltr"
-                                value={draft.primary_color}
-                                onChange={(e) =>
-                                  setCampusDrafts((prev) => ({
-                                    ...prev,
-                                    [c.id]: {
-                                      ...draft,
-                                      primary_color: e.target.value,
-                                    },
-                                  }))
-                                }
-                                className="sp-input py-1.5 text-left font-mono text-xs"
-                              />
-                            </div>
-                          </div>
-                          <div>
-                            <label className="mb-1 block text-[11px] font-bold text-slate-500">
-                              צבע משני
-                            </label>
-                            <div className="flex items-center gap-2">
-                              <input
-                                type="color"
-                                value={draft.secondary_color}
-                                onChange={(e) =>
-                                  setCampusDrafts((prev) => ({
-                                    ...prev,
-                                    [c.id]: {
-                                      ...draft,
-                                      secondary_color: e.target.value,
-                                    },
-                                  }))
-                                }
-                                className="h-9 w-10 cursor-pointer rounded-lg border border-[#EAE6DF]"
-                              />
-                              <input
-                                dir="ltr"
-                                value={draft.secondary_color}
-                                onChange={(e) =>
-                                  setCampusDrafts((prev) => ({
-                                    ...prev,
-                                    [c.id]: {
-                                      ...draft,
-                                      secondary_color: e.target.value,
-                                    },
-                                  }))
-                                }
-                                className="sp-input py-1.5 text-left font-mono text-xs"
-                              />
-                            </div>
-                          </div>
-                          <div>
-                            <label className="mb-1 block text-[11px] font-bold text-slate-500">
-                              כותרת באנר
-                            </label>
+                          <input
+                            value={draft.banner_title}
+                            onChange={(e) =>
+                              setCampusDrafts((prev) => ({
+                                ...prev,
+                                [c.id]: { ...draft, banner_title: e.target.value },
+                              }))
+                            }
+                            placeholder="כותרת באנר"
+                            className="sp-input py-1.5 text-xs"
+                          />
+                          <div className="flex items-center gap-1.5">
                             <input
-                              value={draft.banner_title}
+                              type="color"
+                              value={draft.primary_color}
                               onChange={(e) =>
                                 setCampusDrafts((prev) => ({
                                   ...prev,
-                                  [c.id]: {
-                                    ...draft,
-                                    banner_title: e.target.value,
-                                  },
+                                  [c.id]: { ...draft, primary_color: e.target.value },
                                 }))
                               }
-                              className="sp-input py-1.5 text-xs"
+                              className="h-9 w-9 cursor-pointer rounded-lg border border-[#EAE6DF]"
+                            />
+                            <input
+                              dir="ltr"
+                              value={draft.primary_color}
+                              onChange={(e) =>
+                                setCampusDrafts((prev) => ({
+                                  ...prev,
+                                  [c.id]: { ...draft, primary_color: e.target.value },
+                                }))
+                              }
+                              className="sp-input py-1.5 text-left font-mono text-xs"
+                            />
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="color"
+                              value={draft.secondary_color}
+                              onChange={(e) =>
+                                setCampusDrafts((prev) => ({
+                                  ...prev,
+                                  [c.id]: { ...draft, secondary_color: e.target.value },
+                                }))
+                              }
+                              className="h-9 w-9 cursor-pointer rounded-lg border border-[#EAE6DF]"
+                            />
+                            <input
+                              dir="ltr"
+                              value={draft.secondary_color}
+                              onChange={(e) =>
+                                setCampusDrafts((prev) => ({
+                                  ...prev,
+                                  [c.id]: { ...draft, secondary_color: e.target.value },
+                                }))
+                              }
+                              className="sp-input py-1.5 text-left font-mono text-xs"
                             />
                           </div>
                         </div>
@@ -633,119 +859,226 @@ export function AdminDashboardPage() {
               </div>
             )}
 
-            {/* USER ROLE ASSIGNMENT TABLE */}
+            {/* USER & ROLE MANAGEMENT */}
             {activeTab === 'users' && (
-              <div className="sp-card overflow-hidden">
-                <div className="border-b border-[#EAE6DF] px-6 py-4">
-                  <h2 className="text-lg font-black text-[#0F0F17]">
-                    הקצאת תפקידים וקמפוסים למשתמשים
-                  </h2>
+              <div className="space-y-4">
+                <div className="sp-card grid gap-3 p-4 md:grid-cols-12">
+                  <div className="relative md:col-span-5">
+                    <Search className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      value={userSearch}
+                      onChange={(e) => setUserSearch(e.target.value)}
+                      placeholder="חיפוש לפי שם או אימייל..."
+                      className="sp-input pr-10 text-xs"
+                    />
+                  </div>
+                  <select
+                    value={userRoleFilter}
+                    onChange={(e) => setUserRoleFilter(e.target.value as UserRole | '')}
+                    className="sp-input text-xs md:col-span-3"
+                  >
+                    <option value="">כל התפקידים</option>
+                    <option value="student">סטודנט (student)</option>
+                    <option value="union_manager">מנהל אגודה (union_manager)</option>
+                    <option value="super_admin">מנהל מערכת (super_admin)</option>
+                  </select>
+                  <select
+                    value={userCampusFilter}
+                    onChange={(e) =>
+                      setUserCampusFilter(e.target.value ? Number(e.target.value) : '')
+                    }
+                    className="sp-input text-xs md:col-span-4"
+                  >
+                    <option value="">כל המוסדות האקדמיים</option>
+                    {campuses.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-right text-sm">
-                    <thead className="bg-[#F8F6F3] text-xs font-extrabold text-slate-500">
-                      <tr>
-                        <th className="px-5 py-3.5">משתמש</th>
-                        <th className="px-5 py-3.5">אימייל</th>
-                        <th className="px-5 py-3.5">קמפוס משויך</th>
-                        <th className="px-5 py-3.5">תפקיד (RBAC)</th>
-                        <th className="px-5 py-3.5">פעולה</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#EAE6DF]">
-                      {users.map((u) => {
-                        const draft = roleDrafts[u.id] || {
-                          role: u.role,
-                          campus_id: u.campus_id,
-                        };
-                        return (
-                          <tr key={u.id} className="hover:bg-[#F8F6F3]/60">
-                            <td className="px-5 py-3.5 font-bold text-[#0F0F17]">
-                              {u.full_name}
-                            </td>
-                            <td
-                              dir="ltr"
-                              className="px-5 py-3.5 text-right text-xs text-slate-600"
-                            >
-                              {u.email}
-                            </td>
-                            <td className="px-5 py-3.5">
-                              <select
-                                value={draft.campus_id ?? ''}
-                                onChange={(e) =>
-                                  setRoleDrafts((prev) => ({
-                                    ...prev,
-                                    [u.id]: {
-                                      ...draft,
-                                      campus_id: e.target.value
-                                        ? Number(e.target.value)
-                                        : null,
-                                    },
-                                  }))
-                                }
-                                className="sp-input py-1.5 text-xs"
-                              >
-                                {campuses.map((c) => (
-                                  <option key={c.id} value={c.id}>
-                                    {c.name}
-                                  </option>
-                                ))}
-                              </select>
-                            </td>
-                            <td className="px-5 py-3.5">
-                              <select
-                                id={`admin-role-select-${u.id}`}
-                                value={draft.role}
-                                onChange={(e) =>
-                                  setRoleDrafts((prev) => ({
-                                    ...prev,
-                                    [u.id]: {
-                                      ...draft,
-                                      role: e.target.value as UserRole,
-                                    },
-                                  }))
-                                }
-                                className="sp-input py-1.5 text-xs font-bold"
-                              >
-                                <option value="student">student (סטודנט)</option>
-                                <option value="union_manager">
-                                  union_manager (מנהל אגודה)
-                                </option>
-                                <option value="super_admin">
-                                  super_admin (מנהל מערכת)
-                                </option>
-                              </select>
-                            </td>
-                            <td className="px-5 py-3.5">
-                              <button
-                                id={`admin-save-role-${u.id}`}
-                                type="button"
-                                disabled={isSaving}
-                                onClick={() => void handleSaveUserRole(u.id)}
-                                className="sp-btn-primary px-3.5 py-1.5 text-xs cursor-pointer"
-                              >
-                                שמור
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+
+                <div className="sp-card overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-right text-sm">
+                      <thead className="bg-[#F8F6F3] text-xs font-extrabold text-slate-500">
+                        <tr>
+                          <th className="px-4 py-3.5">משתמש</th>
+                          <th className="px-4 py-3.5">סטטוס</th>
+                          <th className="px-4 py-3.5">מוסד אקדמי</th>
+                          <th className="px-4 py-3.5">תפקיד</th>
+                          <th className="px-4 py-3.5">פעולות</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EAE6DF]">
+                        {filteredUsers.map((u) => {
+                          const isSelf = u.id === student.id;
+                          const draft = roleDrafts[u.id] || {
+                            role: u.role,
+                            campus_id: u.campus_id,
+                          };
+                          return (
+                            <tr key={u.id} className="hover:bg-[#F8F6F3]/60">
+                              <td className="px-4 py-3.5">
+                                <p className="font-bold text-[#0F0F17]">
+                                  {u.full_name} {isSelf && '(את/ה)'}
+                                </p>
+                                <p dir="ltr" className="text-right text-xs text-slate-500">
+                                  {u.email}
+                                </p>
+                              </td>
+                              <td className="px-4 py-3.5">
+                                {u.is_active ? (
+                                  <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-extrabold text-[#10B981]">
+                                    פעיל
+                                  </span>
+                                ) : (
+                                  <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-extrabold text-[#EF4444]">
+                                    מושעה
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-4 py-3.5">
+                                <select
+                                  value={draft.campus_id ?? ''}
+                                  onChange={(e) =>
+                                    setRoleDrafts((prev) => ({
+                                      ...prev,
+                                      [u.id]: {
+                                        ...draft,
+                                        campus_id: e.target.value
+                                          ? Number(e.target.value)
+                                          : null,
+                                      },
+                                    }))
+                                  }
+                                  className="sp-input py-1.5 text-xs"
+                                >
+                                  <option value="">ללא שיוך</option>
+                                  {campuses.map((c) => (
+                                    <option key={c.id} value={c.id}>
+                                      {c.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </td>
+                              <td className="px-4 py-3.5">
+                                <select
+                                  disabled={isSelf}
+                                  value={draft.role}
+                                  onChange={(e) =>
+                                    setRoleDrafts((prev) => ({
+                                      ...prev,
+                                      [u.id]: {
+                                        ...draft,
+                                        role: e.target.value as UserRole,
+                                      },
+                                    }))
+                                  }
+                                  className="sp-input py-1.5 text-xs font-bold disabled:opacity-60"
+                                >
+                                  <option value="student">student</option>
+                                  <option value="union_manager">union_manager</option>
+                                  <option value="super_admin">super_admin</option>
+                                </select>
+                              </td>
+                              <td className="px-4 py-3.5">
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={isSaving}
+                                    onClick={() => void handleSaveUserRole(u.id)}
+                                    className="sp-btn-primary px-3 py-1.5 text-xs cursor-pointer"
+                                  >
+                                    שמור
+                                  </button>
+                                  {!isSelf && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setConfirmModal({
+                                            title: u.is_active
+                                              ? 'השעיית משתמש'
+                                              : 'הפעלת משתמש מחדש',
+                                            description: u.is_active
+                                              ? `השעיית ${u.email} תנתק ותחסום את הגישה למערכת.`
+                                              : `הפעלת ${u.email} תחזיר את הגישה למערכת.`,
+                                            confirmLabel: u.is_active ? 'השעה' : 'הפעל',
+                                            tone: 'warning',
+                                            onConfirm: async () => {
+                                              const updated = await updateUserStatus(
+                                                u.id,
+                                                !u.is_active,
+                                              );
+                                              setUsers((prev) =>
+                                                prev.map((x) =>
+                                                  x.id === updated.id ? updated : x,
+                                                ),
+                                              );
+                                              toast.success(
+                                                updated.is_active
+                                                  ? 'המשתמש הופעל'
+                                                  : 'המשתמש הושעה',
+                                              );
+                                            },
+                                          })
+                                        }
+                                        className="rounded-xl border border-[#EAE6DF] bg-[#F8F6F3] p-1.5 text-slate-600 hover:text-[#F59E0B] cursor-pointer"
+                                        title={u.is_active ? 'השעה משתמש' : 'הפעל משתמש'}
+                                      >
+                                        {u.is_active ? (
+                                          <PauseCircle className="h-4 w-4" />
+                                        ) : (
+                                          <PlayCircle className="h-4 w-4" />
+                                        )}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setConfirmModal({
+                                            title: 'מחיקת משתמש לצמיתות',
+                                            description: `האם למחוק לצמיתות את ${u.full_name} (${u.email})?`,
+                                            confirmLabel: 'מחק משתמש',
+                                            tone: 'danger',
+                                            onConfirm: async () => {
+                                              await deleteUser(u.id);
+                                              setUsers((prev) =>
+                                                prev.filter((x) => x.id !== u.id),
+                                              );
+                                              toast.success('המשתמש נמחק');
+                                            },
+                                          })
+                                        }
+                                        className="rounded-xl border border-red-200 bg-red-50 p-1.5 text-[#EF4444] hover:bg-red-100 cursor-pointer"
+                                        title="מחק משתמש"
+                                      >
+                                        <Trash2 className="h-4 w-4" />
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
             )}
 
-            {/* GLOBAL CAMPAIGNS & BENEFITS */}
-            {activeTab === 'global' && (
+            {/* GLOBAL BENEFITS & CAMPAIGNS */}
+            {activeTab === 'content' && (
               <div className="space-y-6">
                 <div className="grid gap-6 lg:grid-cols-12">
                   <form
-                    onSubmit={handleAddGlobalBenefit}
+                    onSubmit={handleCreateBenefit}
                     className="sp-card space-y-3.5 p-6 lg:col-span-5"
                   >
                     <h2 className="text-lg font-black text-[#0F0F17]">
-                      הוספת הטבה גלובלית (לכל הקמפוסים)
+                      הוספת הטבה (גלובלית או לקמפוס)
                     </h2>
                     <input
                       required
@@ -754,18 +1087,39 @@ export function AdminDashboardPage() {
                       placeholder="כותרת ההטבה *"
                       className="sp-input"
                     />
-                    <input
-                      required
-                      value={benMerchant}
-                      onChange={(e) => setBenMerchant(e.target.value)}
-                      placeholder="שם רשת / ספק *"
-                      className="sp-input"
-                    />
+                    <div className="grid grid-cols-2 gap-3">
+                      <input
+                        required
+                        value={benMerchant}
+                        onChange={(e) => setBenMerchant(e.target.value)}
+                        placeholder="ספק / רשת *"
+                        className="sp-input"
+                      />
+                      <input
+                        required
+                        value={benCategory}
+                        onChange={(e) => setBenCategory(e.target.value)}
+                        placeholder="קטגוריה"
+                        className="sp-input"
+                      />
+                    </div>
+                    <select
+                      value={benCampusId}
+                      onChange={(e) => setBenCampusId(e.target.value)}
+                      className="sp-input text-xs"
+                    >
+                      <option value="">הטבה גלובלית (לכל המוסדות)</option>
+                      {campuses.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
                     <input
                       required
                       value={benDiscount}
                       onChange={(e) => setBenDiscount(e.target.value)}
-                      placeholder="תווית הנחה (לדוגמה: 30% הנחה) *"
+                      placeholder="תווית הנחה *"
                       className="sp-input"
                     />
                     <div className="grid grid-cols-2 gap-3">
@@ -782,28 +1136,29 @@ export function AdminDashboardPage() {
                         min={0}
                         value={benOrig}
                         onChange={(e) => setBenOrig(e.target.value)}
-                        placeholder="מחיר מקורי"
+                        placeholder="מחיר רגיל"
                         className="sp-input"
                       />
                     </div>
                     <textarea
-                      rows={3}
+                      rows={2}
                       value={benDesc}
                       onChange={(e) => setBenDesc(e.target.value)}
                       placeholder="תיאור ותנאים"
                       className="sp-input resize-none"
                     />
+                    <ImageUploader value={benImage} onChange={setBenImage} />
                     <button
                       type="submit"
                       disabled={isSaving}
                       className="sp-btn-primary flex w-full items-center justify-center gap-2 py-3 text-sm cursor-pointer"
                     >
                       <Plus className="h-4 w-4" />
-                      <span>פרסם הטבה גלובלית</span>
+                      <span>פרסם הטבה</span>
                     </button>
                   </form>
 
-                  <div className="space-y-3.5 lg:col-span-7">
+                  <div className="space-y-3 lg:col-span-7">
                     <h2 className="text-lg font-black text-[#0F0F17]">
                       כל ההטבות במערכת ({benefits.length})
                     </h2>
@@ -813,40 +1168,81 @@ export function AdminDashboardPage() {
                         className="sp-card flex items-center justify-between gap-4 p-4"
                       >
                         <div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <span className="rounded-full bg-[#EDE7FF] px-2.5 py-0.5 text-xs font-extrabold text-[#6C3DFF]">
                               {b.discount_label}
                             </span>
                             <span className="text-xs font-semibold text-slate-500">
-                              {b.campus_name || 'גלובלי (כל הקמפוסים)'}
+                              {b.campus_name || 'גלובלי'}
                             </span>
+                            {!b.is_active && (
+                              <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-[#F59E0B]">
+                                מושהה
+                              </span>
+                            )}
                           </div>
                           <h3 className="mt-1 text-sm font-extrabold text-[#0F0F17]">
                             {b.title} — {b.merchant_name}
                           </h3>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteBenefit(b.id)}
-                          className="rounded-xl border border-[#EAE6DF] bg-[#F8F6F3] p-2 text-slate-600 hover:bg-red-50 hover:text-red-600 cursor-pointer"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const updated = await updateBenefit(b.id, {
+                                is_active: !b.is_active,
+                              });
+                              setBenefits((prev) =>
+                                prev.map((x) => (x.id === updated.id ? updated : x)),
+                              );
+                              toast.success(
+                                updated.is_active ? 'ההטבה הופעלה' : 'ההטבה הושהתה',
+                              );
+                            }}
+                            className="rounded-xl border border-[#EAE6DF] bg-[#F8F6F3] p-2 text-slate-600 hover:text-[#F59E0B] cursor-pointer"
+                          >
+                            {b.is_active ? (
+                              <PauseCircle className="h-4 w-4" />
+                            ) : (
+                              <PlayCircle className="h-4 w-4" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmModal({
+                                title: 'מחיקת הטבה',
+                                description: `האם למחוק את ההטבה "${b.title}"?`,
+                                confirmLabel: 'מחק הטבה',
+                                onConfirm: async () => {
+                                  await deleteBenefit(b.id);
+                                  setBenefits((prev) =>
+                                    prev.filter((x) => x.id !== b.id),
+                                  );
+                                  toast.success('ההטבה נמחקה');
+                                },
+                              })
+                            }
+                            className="rounded-xl border border-red-200 bg-red-50 p-2 text-[#EF4444] cursor-pointer"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
                       </article>
                     ))}
                   </div>
                 </div>
 
-                {/* Global Campaigns Overview */}
-                <div className="sp-card p-6">
+                {/* Campaigns Moderation */}
+                <div className="sp-card p-6 space-y-4">
                   <h2 className="text-lg font-black text-[#0F0F17]">
-                    קמפיינים קבוצתיים פעילים ({campaigns.length})
+                    ניהול ומודרציה של קמפיינים ({campaigns.length})
                   </h2>
-                  <div className="mt-4 grid gap-4 md:grid-cols-2">
+                  <div className="grid gap-4 md:grid-cols-2">
                     {campaigns.map((c) => (
                       <div
                         key={c.id}
-                        className="rounded-2xl border border-[#EAE6DF] bg-[#F8F6F3] p-4"
+                        className="rounded-2xl border border-[#EAE6DF] bg-[#F8F6F3] p-4 space-y-3"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-extrabold text-[#6C3DFF]">
@@ -854,15 +1250,350 @@ export function AdminDashboardPage() {
                           </span>
                           <StatusBadge status={c.status} />
                         </div>
-                        <p className="mt-2 text-sm font-extrabold text-[#0F0F17]">
+                        <p className="text-sm font-extrabold text-[#0F0F17]">
                           {c.title}
                         </p>
-                        <p className="mt-1 text-xs text-slate-600">
-                          {c.interested_count} / {c.target_threshold} סטודנטים •
-                          יעד ₪{c.target_budget}
-                        </p>
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <select
+                            value={c.status}
+                            onChange={async (e) => {
+                              const updated = await adminUpdateCampaign(c.id, {
+                                status: e.target.value as CampaignStatus,
+                              });
+                              setCampaigns((prev) =>
+                                prev.map((x) => (x.id === updated.id ? updated : x)),
+                              );
+                              toast.success('סטטוס הקמפיין עודכן');
+                            }}
+                            className="sp-input w-auto py-1 text-xs font-bold"
+                          >
+                            <option value="Collecting Demand">Collecting Demand</option>
+                            <option value="Qualified">Qualified</option>
+                            <option value="Researching">Researching</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmModal({
+                                title: 'מחיקת קמפיין',
+                                description: `האם למחוק לצמיתות את הקמפיין "${c.title}"?`,
+                                confirmLabel: 'מחק קמפיין',
+                                onConfirm: async () => {
+                                  await adminDeleteCampaign(c.id);
+                                  setCampaigns((prev) =>
+                                    prev.filter((x) => x.id !== c.id),
+                                  );
+                                  toast.success('הקמפיין נמחק');
+                                },
+                              })
+                            }
+                            className="rounded-xl border border-red-200 bg-white px-2.5 py-1 text-xs font-bold text-[#EF4444] hover:bg-red-50 cursor-pointer"
+                          >
+                            מחיקה
+                          </button>
+                        </div>
                       </div>
                     ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* VOUCHER & REDEMPTION OVERSIGHT */}
+            {activeTab === 'vouchers' && (
+              <div className="space-y-4">
+                <div className="sp-card grid gap-3 p-4 md:grid-cols-12">
+                  <div className="relative md:col-span-8">
+                    <Search className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      value={voucherSearch}
+                      onChange={(e) => setVoucherSearch(e.target.value)}
+                      placeholder="חיפוש לפי קוד הזמנה (SP-...), מייל סטודנט או בית עסק..."
+                      className="sp-input pr-10 text-xs"
+                    />
+                  </div>
+                  <select
+                    value={voucherStatusFilter}
+                    onChange={(e) =>
+                      setVoucherStatusFilter(e.target.value as VoucherStatus | '')
+                    }
+                    className="sp-input text-xs md:col-span-4"
+                  >
+                    <option value="">כל הסטטוסים</option>
+                    <option value="active">בתוקף למימוש (active)</option>
+                    <option value="redeemed">מומש (redeemed)</option>
+                    <option value="revoked">בוטל (revoked)</option>
+                    <option value="expired">פג תוקף (expired)</option>
+                  </select>
+                </div>
+
+                <div className="sp-card overflow-hidden">
+                  {filteredVouchers.length === 0 ? (
+                    <div className="p-8">
+                      <EmptyState
+                        icon={<QrCode className="h-6 w-6" />}
+                        title="לא נמצאו שוברים תואמים"
+                        description="נסו לשנות את תנאי החיפוש או הסינון."
+                      />
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-right text-sm">
+                        <thead className="bg-[#F8F6F3] text-xs font-extrabold text-slate-500">
+                          <tr>
+                            <th className="px-4 py-3.5">קוד הזמנה</th>
+                            <th className="px-4 py-3.5">סטודנט</th>
+                            <th className="px-4 py-3.5">הטבה / ספק</th>
+                            <th className="px-4 py-3.5">סטטוס</th>
+                            <th className="px-4 py-3.5">פעולות</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#EAE6DF]">
+                          {filteredVouchers.map((v) => (
+                            <tr key={v.id}>
+                              <td
+                                dir="ltr"
+                                className="px-4 py-3.5 text-right font-mono text-xs font-black"
+                              >
+                                {v.order_code}
+                              </td>
+                              <td className="px-4 py-3.5">
+                                <p className="font-bold text-[#0F0F17]">
+                                  {v.student_name}
+                                </p>
+                                <p dir="ltr" className="text-right text-xs text-slate-500">
+                                  {v.student_email}
+                                </p>
+                              </td>
+                              <td className="px-4 py-3.5">
+                                <p className="font-bold text-[#0F0F17]">
+                                  {v.benefit_title}
+                                </p>
+                                <p className="text-xs text-slate-500">
+                                  {v.merchant_name}
+                                </p>
+                              </td>
+                              <td className="px-4 py-3.5">
+                                <VoucherStatusBadge status={v.status} />
+                                {v.revoke_reason && (
+                                  <p className="mt-1 text-[11px] text-[#EF4444]">
+                                    {v.revoke_reason}
+                                  </p>
+                                )}
+                              </td>
+                              <td className="px-4 py-3.5">
+                                {v.status === 'active' && (
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        const res = await verifyVoucher({
+                                          order_code: v.order_code,
+                                          mark_redeemed: true,
+                                        });
+                                        if (res.valid && res.redemption) {
+                                          setRedemptions((prev) =>
+                                            prev.map((x) =>
+                                              x.id === res.redemption!.id
+                                                ? res.redemption!
+                                                : x,
+                                            ),
+                                          );
+                                          toast.success('השובר סומן כמומש');
+                                        }
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-extrabold text-[#10B981] hover:bg-emerald-100 cursor-pointer"
+                                    >
+                                      <CheckCircle2 className="h-3.5 w-3.5" />
+                                      <span>ממש</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setConfirmModal({
+                                          title: 'ביטול שובר (Revoke)',
+                                          description: `ביטול השובר ${v.order_code} של ${v.student_name} ימנע את מימושו בקופה.`,
+                                          confirmLabel: 'בטל שובר',
+                                          tone: 'danger',
+                                          reasonPromptLabel: 'סיבת הביטול (חובה):',
+                                          onConfirm: async (reason) => {
+                                            const updated = await revokeVoucher(
+                                              v.id,
+                                              reason || 'בוטל ע״י מנהל מערכת',
+                                            );
+                                            setRedemptions((prev) =>
+                                              prev.map((x) =>
+                                                x.id === updated.id ? updated : x,
+                                              ),
+                                            );
+                                            toast.success('השובר בוטל ונרשם ביומן הפעילות');
+                                          },
+                                        })
+                                      }
+                                      className="inline-flex items-center gap-1 rounded-xl bg-red-50 px-3 py-1.5 text-xs font-extrabold text-[#EF4444] hover:bg-red-100 cursor-pointer"
+                                    >
+                                      <Ban className="h-3.5 w-3.5" />
+                                      <span>בטל</span>
+                                    </button>
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* AUDIT LOG VIEWER */}
+            {activeTab === 'audit' && (
+              <div className="space-y-4">
+                <div className="sp-card grid gap-3 p-4 md:grid-cols-12">
+                  <input
+                    value={auditActorFilter}
+                    onChange={(e) => {
+                      setAuditActorFilter(e.target.value);
+                      setAuditPageNum(1);
+                    }}
+                    placeholder="סינון לפי אימייל מבצע הפעולה..."
+                    className="sp-input text-xs md:col-span-6"
+                  />
+                  <select
+                    value={auditEntityFilter}
+                    onChange={(e) => {
+                      setAuditEntityFilter(e.target.value);
+                      setAuditPageNum(1);
+                    }}
+                    className="sp-input text-xs md:col-span-6"
+                  >
+                    <option value="">כל סוגי הישויות</option>
+                    <option value="campus">campus (מוסדות)</option>
+                    <option value="user">user (משתמשים)</option>
+                    <option value="benefit">benefit (הטבות)</option>
+                    <option value="voucher_redemption">
+                      voucher_redemption (שוברים)
+                    </option>
+                    <option value="announcement">announcement (הודעות)</option>
+                    <option value="event">event (אירועים)</option>
+                    <option value="campaign">campaign (קמפיינים)</option>
+                  </select>
+                </div>
+
+                <div className="sp-card overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-right text-xs">
+                      <thead className="bg-[#F8F6F3] font-extrabold text-slate-500">
+                        <tr>
+                          <th className="px-4 py-3">תאריך</th>
+                          <th className="px-4 py-3">מבצע</th>
+                          <th className="px-4 py-3">פעולה</th>
+                          <th className="px-4 py-3">ישות</th>
+                          <th className="px-4 py-3">פרטים</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EAE6DF]">
+                        {(auditPage?.items || []).map((log) => (
+                          <tr key={log.id}>
+                            <td className="whitespace-nowrap px-4 py-3 text-slate-500">
+                              {new Date(log.created_at).toLocaleString('he-IL')}
+                            </td>
+                            <td dir="ltr" className="px-4 py-3 text-right font-semibold">
+                              {log.actor_email}
+                            </td>
+                            <td className="px-4 py-3">
+                              <span
+                                dir="ltr"
+                                className="rounded-lg bg-[#EDE7FF] px-2 py-0.5 font-mono font-bold text-[#6C3DFF]"
+                              >
+                                {log.action}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-slate-600">
+                              {log.entity_type}
+                              {log.entity_id ? ` #${log.entity_id}` : ''}
+                            </td>
+                            <td
+                              dir="ltr"
+                              className="max-w-xs truncate px-4 py-3 text-right font-mono text-[11px] text-slate-500"
+                              title={log.details}
+                            >
+                              {log.details}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {auditPage && auditPage.total > auditPage.page_size && (
+                    <div className="flex items-center justify-between border-t border-[#EAE6DF] px-5 py-3 text-xs">
+                      <span className="text-slate-500">
+                        עמוד {auditPage.page} מתוך{' '}
+                        {Math.ceil(auditPage.total / auditPage.page_size)} (סה״כ{' '}
+                        {auditPage.total} רשומות)
+                      </span>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={auditPageNum <= 1}
+                          onClick={() => setAuditPageNum((p) => Math.max(1, p - 1))}
+                          className="sp-btn-secondary px-3 py-1 disabled:opacity-40 cursor-pointer"
+                        >
+                          הקודם
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            auditPageNum >=
+                            Math.ceil(auditPage.total / auditPage.page_size)
+                          }
+                          onClick={() => setAuditPageNum((p) => p + 1)}
+                          className="sp-btn-secondary px-3 py-1 disabled:opacity-40 cursor-pointer"
+                        >
+                          הבא
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* SYSTEM SETTINGS */}
+            {activeTab === 'settings' && (
+              <div className="max-w-3xl space-y-4">
+                <div className="sp-card p-6 space-y-4">
+                  <h2 className="text-lg font-black text-[#0F0F17]">
+                    הגדרות מערכת ואבטחה
+                  </h2>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="rounded-2xl border border-[#EAE6DF] bg-[#F8F6F3] p-4">
+                      <p className="text-xs font-bold text-slate-500">הפרדת תפקידים (RBAC)</p>
+                      <p className="mt-1 text-sm font-extrabold text-[#10B981]">
+                        פעילה ומבודדת (student / union_manager / super_admin)
+                      </p>
+                    </div>
+                    <div className="rounded-2xl border border-[#EAE6DF] bg-[#F8F6F3] p-4">
+                      <p className="text-xs font-bold text-slate-500">יומן ביקורת (Audit Log)</p>
+                      <p className="mt-1 text-sm font-extrabold text-[#6C3DFF]">
+                        תיעוד אוטומטי לכל פעולת ניהול ומודרציה
+                      </p>
+                    </div>
+                    <div className="rounded-2xl border border-[#EAE6DF] bg-[#F8F6F3] p-4">
+                      <p className="text-xs font-bold text-slate-500">מדיניות העלאת תמונות</p>
+                      <p className="mt-1 text-sm font-extrabold text-[#0F0F17]">
+                        PNG / JPG / WEBP • עד 3MB • מאומת JWT
+                      </p>
+                    </div>
+                    <div className="rounded-2xl border border-[#EAE6DF] bg-[#F8F6F3] p-4">
+                      <p className="text-xs font-bold text-slate-500">אבטחת שוברי QR</p>
+                      <p className="mt-1 text-sm font-extrabold text-[#0F0F17]">
+                        חתימת HMAC-SHA256 + מניעת מימוש כפול
+                      </p>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -870,6 +1601,31 @@ export function AdminDashboardPage() {
           </>
         )}
       </div>
+
+      {confirmModal && (
+        <ConfirmModal
+          title={confirmModal.title}
+          description={confirmModal.description}
+          confirmLabel={confirmModal.confirmLabel}
+          tone={confirmModal.tone}
+          confirmTextToMatch={confirmModal.confirmTextToMatch}
+          confirmInputLabel={confirmModal.confirmInputLabel}
+          reasonPromptLabel={confirmModal.reasonPromptLabel}
+          isBusy={isSaving}
+          onConfirm={async (reason) => {
+            setIsSaving(true);
+            try {
+              await confirmModal.onConfirm(reason);
+              setConfirmModal(null);
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : 'שגיאה בביצוע הפעולה');
+            } finally {
+              setIsSaving(false);
+            }
+          }}
+          onCancel={() => setConfirmModal(null)}
+        />
+      )}
     </PortalLayout>
   );
 }

@@ -48,6 +48,7 @@ class Student(Base):
         index=True,
     )
     is_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -61,6 +62,7 @@ class Student(Base):
     )
     redemptions: Mapped[list["VoucherRedemption"]] = relationship(
         back_populates="user",
+        foreign_keys="VoucherRedemption.user_id",
         cascade="all, delete-orphan",
     )
 

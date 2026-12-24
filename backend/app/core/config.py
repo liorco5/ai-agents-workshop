@@ -26,8 +26,11 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "Student Power API"
-    app_version: str = "0.1.0"
-    environment: str = "development"
+    app_version: str = "1.0.0"
+    environment: str = Field(
+        default="development",
+        validation_alias=AliasChoices("ENVIRONMENT", "environment"),
+    )
 
     # SQLite locally; PostgreSQL via DATABASE_URL on Render
     database_url: str = Field(
@@ -49,9 +52,20 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("ALLOWED_ORIGINS", "CORS_ORIGINS", "allowed_origins"),
     )
 
+    # Production Super Admin bootstrap credentials
+    admin_email: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("ADMIN_EMAIL", "admin_email"),
+    )
+    admin_password: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("ADMIN_PASSWORD", "admin_password"),
+    )
+
     # Default business configuration
     default_campus: str = "המכללה האקדמית תל אביב-יפו"
     default_campaign_threshold: int = 50
+    max_upload_bytes: int = 3 * 1024 * 1024  # 3 MB
 
     @field_validator("database_url", mode="before")
     @classmethod

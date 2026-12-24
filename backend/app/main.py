@@ -19,6 +19,7 @@ from app.routers import (
     campuses,
     demands,
     events,
+    media,
     users,
 )
 
@@ -27,7 +28,7 @@ logging.basicConfig(level=logging.INFO)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Initialize/upgrade database schema, seed demo data, and register agent hooks."""
+    """Initialize/upgrade database schema safely, bootstrap admin & campuses, and register agent hooks."""
     Base.metadata.create_all(bind=engine)
     ensure_schema_upgrades(engine)
     register_agent_hooks()
@@ -46,10 +47,10 @@ def create_app() -> FastAPI:
 
     application = FastAPI(
         title=settings.app_name,
-        version="0.2.0",
+        version=settings.app_version,
         description=(
-            "Student Power API — Multi-campus student purchasing-power platform with "
-            "3-tier RBAC, Union CMS, and Digital Benefit Voucher & QR Code Redemption."
+            "Student Power Production API — Multi-tenant Hebrew RTL student platform "
+            "with strict 3-role RBAC, Digital QR Vouchers, Media Upload, and Audit Logs."
         ),
         lifespan=lifespan,
     )
@@ -64,6 +65,7 @@ def create_app() -> FastAPI:
 
     api_prefix = "/api/v1"
     application.include_router(auth.router, prefix=api_prefix)
+    application.include_router(media.router, prefix=api_prefix)
     application.include_router(campuses.router, prefix=api_prefix)
     application.include_router(announcements.router, prefix=api_prefix)
     application.include_router(events.router, prefix=api_prefix)
@@ -76,7 +78,7 @@ def create_app() -> FastAPI:
 
     @application.get("/health", tags=["System"])
     def health_check() -> dict[str, str]:
-        return {"status": "ok", "service": settings.app_name}
+        return {"status": "ok", "service": settings.app_name, "version": settings.app_version}
 
     return application
 

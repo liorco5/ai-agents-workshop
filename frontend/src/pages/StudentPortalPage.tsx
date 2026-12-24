@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import {
+  BadgeCheck,
   Calendar,
   Check,
-  CheckCircle2,
-  Clock,
   Gift,
   Home,
   Loader2,
@@ -14,14 +13,23 @@ import {
   Pin,
   PlusCircle,
   QrCode,
+  Save,
   Search,
   ShoppingBag,
   Store,
   Ticket,
+  User,
   Users,
   Wallet,
+  X,
 } from 'lucide-react';
-import { joinCampaign, leaveCampaign, listCampaigns } from '../api/campaigns';
+import { updateOwnProfile } from '../api/auth';
+import {
+  createDemandCampaign,
+  joinCampaign,
+  leaveCampaign,
+  listCampaigns,
+} from '../api/campaigns';
 import {
   claimBenefit,
   listAnnouncements,
@@ -31,13 +39,19 @@ import {
 } from '../api/portal';
 import { NonBindingNotice } from '../components/common/NonBindingNotice';
 import { ProgressBar } from '../components/common/ProgressBar';
+import { CardGridSkeleton, EmptyState } from '../components/common/Skeleton';
 import { StatusBadge } from '../components/common/StatusBadge';
 import {
   PortalLayout,
   type SidebarNavItem,
 } from '../components/layout/PortalLayout';
-import { DigitalVoucherModal } from '../components/portal/DigitalVoucherModal';
+import {
+  DigitalVoucherModal,
+  VoucherStatusBadge,
+} from '../components/portal/DigitalVoucherModal';
+import { CATEGORIES } from '../constants/categories';
 import { useAuth } from '../context/authContextStore';
+import { useToast } from '../context/toastStore';
 import type {
   Announcement,
   Benefit,
@@ -46,46 +60,73 @@ import type {
   VoucherRedemption,
 } from '../types';
 
-type PortalTab =
+type StudentSection =
   | 'home'
   | 'benefits'
   | 'orders'
   | 'campaigns'
   | 'announcements'
-  | 'events';
+  | 'events'
+  | 'profile';
+
+const VALID_SECTIONS = new Set<StudentSection>([
+  'home',
+  'benefits',
+  'orders',
+  'campaigns',
+  'announcements',
+  'events',
+  'profile',
+]);
 
 export function StudentPortalPage() {
-  const { student, isAuthenticated, isLoading: authLoading } = useAuth();
+  const { student, refreshProfile } = useAuth();
+  const toast = useToast();
+  const navigate = useNavigate();
+  const { section } = useParams<{ section?: string }>();
 
-  const [activeTab, setActiveTab] = useState<PortalTab>('home');
+  const activeTab: StudentSection =
+    section && VALID_SECTIONS.has(section as StudentSection)
+      ? (section as StudentSection)
+      : 'home';
+
+  const setActiveTab = (next: StudentSection) => {
+    navigate(next === 'home' ? '/portal' : `/portal/${next}`);
+  };
+
   const [searchQuery, setSearchQuery] = useState('');
-
   const [benefits, setBenefits] = useState<Benefit[]>([]);
   const [redemptions, setRedemptions] = useState<VoucherRedemption[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [events, setEvents] = useState<CampusEvent[]>([]);
-
   const [isLoadingData, setIsLoadingData] = useState(true);
+
   const [claimingBenefitId, setClaimingBenefitId] = useState<number | null>(null);
   const [busyCampaignId, setBusyCampaignId] = useState<number | null>(null);
   const [activeVoucherModal, setActiveVoucherModal] =
     useState<VoucherRedemption | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+
+  // Create Demand Modal inside Student Portal
+  const [demandModalOpen, setDemandModalOpen] = useState(false);
+  const [demandTitle, setDemandTitle] = useState('');
+  const [demandCategory, setDemandCategory] = useState<string>(CATEGORIES[0]);
+  const [demandBudget, setDemandBudget] = useState('');
+  const [demandThreshold, setDemandThreshold] = useState('50');
+  const [demandNotes, setDemandNotes] = useState('');
+  const [creatingDemand, setCreatingDemand] = useState(false);
+
+  // Profile Edit State
+  const [profileNameDraft, setProfileNameDraft] = useState<string | null>(null);
+  const [savingProfile, setSavingProfile] = useState(false);
 
   const campus = student?.campus_info;
   const primaryColor = campus?.primary_color || '#6C3DFF';
   const secondaryColor = campus?.secondary_color || '#A855F7';
-
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => {
-      setToast((curr) => (curr === msg ? null : curr));
-    }, 4000);
-  }, []);
+  const profileName = profileNameDraft ?? student?.full_name ?? '';
 
   useEffect(() => {
-    if (!isAuthenticated || !student) return;
+    if (!student) return;
     let active = true;
     const campusId = student.campus_id ?? undefined;
 
@@ -105,7 +146,7 @@ export function StudentPortalPage() {
         setEvents(ev);
       })
       .catch(() => {
-        if (!active) return;
+        if (active) toast.error('שגיאה בטעינת נתוני הפורטל');
       })
       .finally(() => {
         if (active) setIsLoadingData(false);
@@ -114,7 +155,7 @@ export function StudentPortalPage() {
     return () => {
       active = false;
     };
-  }, [isAuthenticated, student]);
+  }, [student, toast]);
 
   const query = searchQuery.trim().toLowerCase();
 
@@ -124,7 +165,7 @@ export function StudentPortalPage() {
       (b) =>
         b.title.toLowerCase().includes(query) ||
         b.merchant_name.toLowerCase().includes(query) ||
-        b.description.toLowerCase().includes(query),
+        b.category.toLowerCase().includes(query),
     );
   }, [benefits, query]);
 
@@ -157,18 +198,7 @@ export function StudentPortalPage() {
     );
   }, [events, query]);
 
-  if (authLoading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F8F6F3] text-slate-500">
-        <Loader2 className="ml-2 h-5 w-5 animate-spin text-[#6C3DFF]" />
-        <span>טוען את הפורטל...</span>
-      </div>
-    );
-  }
-
-  if (!isAuthenticated || !student) {
-    return <Navigate to="/login" state={{ from: '/portal' }} replace />;
-  }
+  if (!student) return null;
 
   const activeVouchersCount = redemptions.filter((r) => r.status === 'active').length;
 
@@ -200,10 +230,11 @@ export function StudentPortalPage() {
     },
     {
       id: 'events',
-      label: 'אירועים ועדכונים',
+      label: 'אירועים בקמפוס',
       badge: events.length,
       icon: <Calendar className="h-4 w-4" />,
     },
+    { id: 'profile', label: 'הפרופיל שלי', icon: <User className="h-4 w-4" /> },
   ];
 
   const handleClaimBenefit = async (benefit: Benefit) => {
@@ -211,10 +242,15 @@ export function StudentPortalPage() {
     try {
       const voucher = await claimBenefit(benefit.id);
       setRedemptions((prev) => [voucher, ...prev]);
+      setBenefits((prev) =>
+        prev.map((b) =>
+          b.id === benefit.id ? { ...b, claimed_count: b.claimed_count + 1 } : b,
+        ),
+      );
       setActiveVoucherModal(voucher);
-      showToast(`שובר דיגיטלי ${voucher.order_code} הופק בהצלחה!`);
+      toast.success(`שובר דיגיטלי ${voucher.order_code} הופק בהצלחה!`);
     } catch (err) {
-      showToast(
+      toast.error(
         err instanceof Error ? err.message : 'לא ניתן היה להפיק את השובר כרגע',
       );
     } finally {
@@ -231,22 +267,75 @@ export function StudentPortalPage() {
       setCampaigns((prev) =>
         prev.map((c) => (c.id === updated.id ? updated : c)),
       );
-      showToast(
+      toast.success(
         updated.is_joined
-          ? `הצטרפת לקמפיין "${updated.title}" (ללא התחייבות)`
+          ? `הבעת העניין שלך ב"${updated.title}" נרשמה (ללא התחייבות)`
           : 'הבעת העניין הוסרה מהקמפיין',
       );
     } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : 'שגיאה בעדכון הקמפיין',
-      );
+      toast.error(err instanceof Error ? err.message : 'שגיאה בעדכון הקמפיין');
     } finally {
       setBusyCampaignId(null);
     }
   };
 
+  const handleCreateDemand = async (e: FormEvent) => {
+    e.preventDefault();
+    const budget = Number(demandBudget);
+    const threshold = Number(demandThreshold);
+    if (!Number.isFinite(budget) || budget <= 0) {
+      toast.error('יש להזין תקציב יעד חיובי בש״ח');
+      return;
+    }
+
+    setCreatingDemand(true);
+    try {
+      const created = await createDemandCampaign({
+        title: demandTitle.trim(),
+        category: demandCategory,
+        location: student.campus,
+        target_budget: Math.round(budget),
+        target_threshold: Math.max(5, Math.round(threshold || 50)),
+        notes: demandNotes.trim() || undefined,
+      });
+      setCampaigns((prev) => [created, ...prev]);
+      setDemandModalOpen(false);
+      setDemandTitle('');
+      setDemandBudget('');
+      setDemandNotes('');
+      toast.success('בקשת הביקוש נפתחה כקמפיין פעיל!');
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : 'שגיאה בפתיחת בקשת הביקוש',
+      );
+    } finally {
+      setCreatingDemand(false);
+    }
+  };
+
+  const handleSaveProfile = async (e: FormEvent) => {
+    e.preventDefault();
+    if (profileName.trim().length < 2) {
+      toast.error('יש להזין שם מלא תקין');
+      return;
+    }
+    setSavingProfile(true);
+    try {
+      await updateOwnProfile(profileName.trim());
+      await refreshProfile();
+      setProfileNameDraft(null);
+      toast.success('הפרופיל שלך עודכן בהצלחה');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'שגיאה בעדכון הפרופיל');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
   const renderBenefitCard = (benefit: Benefit) => {
     const isClaiming = claimingBenefitId === benefit.id;
+    const isSoldOut =
+      benefit.max_claims !== null && benefit.claimed_count >= benefit.max_claims;
     return (
       <article
         key={benefit.id}
@@ -274,11 +363,9 @@ export function StudentPortalPage() {
             <span className="absolute right-3 top-3 rounded-full bg-white/95 px-3 py-1 text-xs font-extrabold text-[#6C3DFF] shadow-xs">
               {benefit.discount_label}
             </span>
-            {benefit.campus_id === null && (
-              <span className="absolute left-3 top-3 rounded-full bg-[#0F0F17]/75 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-xs">
-                ארצי
-              </span>
-            )}
+            <span className="absolute left-3 top-3 rounded-full bg-[#0F0F17]/75 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-xs">
+              {benefit.campus_id === null ? 'ארצי' : benefit.category}
+            </span>
           </div>
 
           <div className="p-5">
@@ -292,6 +379,12 @@ export function StudentPortalPage() {
             <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-600">
               {benefit.description}
             </p>
+            {benefit.max_claims !== null && (
+              <p className="mt-2 text-[11px] font-semibold text-slate-400">
+                נותרו {Math.max(0, benefit.max_claims - benefit.claimed_count)} שוברים
+                במלאי • עד {benefit.max_per_user} לסטודנט
+              </p>
+            )}
           </div>
         </div>
 
@@ -309,16 +402,16 @@ export function StudentPortalPage() {
           <button
             id={`claim-benefit-btn-${benefit.id}`}
             type="button"
-            disabled={isClaiming}
+            disabled={isClaiming || isSoldOut}
             onClick={() => void handleClaimBenefit(benefit)}
-            className="sp-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs disabled:opacity-60 cursor-pointer"
+            className="sp-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs disabled:opacity-50 cursor-pointer"
           >
             {isClaiming ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <Ticket className="h-3.5 w-3.5" />
             )}
-            <span>ממש הטבה / הזמן עכשיו</span>
+            <span>{isSoldOut ? 'אזל המלאי' : 'ממש הטבה / הזמן עכשיו'}</span>
           </button>
         </div>
       </article>
@@ -340,11 +433,9 @@ export function StudentPortalPage() {
             </span>
             <StatusBadge status={campaign.status} />
           </div>
-
           <h3 className="mt-3 text-base font-extrabold leading-snug text-[#0F0F17]">
             {campaign.title}
           </h3>
-
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-semibold text-slate-600">
             <span className="inline-flex items-center gap-1">
               <MapPin className="h-3.5 w-3.5 text-slate-400" />
@@ -355,7 +446,6 @@ export function StudentPortalPage() {
               יעד עד ₪{campaign.target_budget.toLocaleString('he-IL')}
             </span>
           </div>
-
           <div className="mt-4 border-t border-[#EAE6DF] pt-3.5">
             <ProgressBar
               current={campaign.interested_count}
@@ -395,9 +485,10 @@ export function StudentPortalPage() {
   return (
     <PortalLayout
       workspaceLabel="פורטל הסטודנט"
+      roleLabel="סטודנט/ית"
       navItems={navItems}
       activeNavId={activeTab}
-      onSelectNav={(id) => setActiveTab(id as PortalTab)}
+      onSelectNav={(id) => setActiveTab(id as StudentSection)}
       topBarContent={
         <div className="flex items-center justify-between gap-3">
           <div className="relative max-w-md flex-1">
@@ -411,29 +502,20 @@ export function StudentPortalPage() {
               className="sp-input pr-10 text-sm"
             />
           </div>
-          <Link
-            to="/submit"
-            className="sp-btn-primary hidden items-center gap-1.5 px-4 py-2.5 text-xs sm:inline-flex"
+          <button
+            id="portal-open-demand-btn"
+            type="button"
+            onClick={() => setDemandModalOpen(true)}
+            className="sp-btn-primary hidden items-center gap-1.5 px-4 py-2.5 text-xs sm:inline-flex cursor-pointer"
           >
             <PlusCircle className="h-4 w-4" />
-            <span>פתיחת קמפיין חדש</span>
-          </Link>
+            <span>בקשת ביקוש חדשה</span>
+          </button>
         </div>
       }
     >
       <div className="space-y-7">
-        {/* Toast feedback */}
-        {toast && (
-          <div
-            role="status"
-            className="flex items-center gap-2 rounded-2xl border border-[#DDD6FE] bg-[#EDE7FF] px-4 py-3 text-sm font-bold text-[#6C3DFF]"
-          >
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-            <span>{toast}</span>
-          </div>
-        )}
-
-        {/* Dynamic Diagonal Multi-Campus Hero Banner (shown on Home) */}
+        {/* Dynamic Diagonal Campus Hero Banner */}
         {activeTab === 'home' && (
           <section
             id="campus-hero-banner"
@@ -451,7 +533,7 @@ export function StudentPortalPage() {
                 <span>{student.campus}</span>
               </span>
               <h1 className="text-2xl font-black leading-tight sm:text-4xl">
-                {campus?.banner_title || `שלום ${student.full_name}!`}
+                {campus?.banner_title || `שלום ${student.full_name}`}
               </h1>
               <p className="text-sm leading-relaxed text-white/90 sm:text-base">
                 {campus?.banner_subtitle ||
@@ -479,30 +561,30 @@ export function StudentPortalPage() {
           </section>
         )}
 
-        {/* 4 Quick Category Cards on Home */}
+        {/* Quick Category Cards on Home */}
         {activeTab === 'home' && (
           <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             {[
               {
-                tab: 'benefits' as PortalTab,
+                tab: 'benefits' as StudentSection,
                 title: 'הטבות ושוברי QR',
                 count: `${benefits.length} זמינות`,
                 icon: <Gift className="h-5 w-5" />,
               },
               {
-                tab: 'orders' as PortalTab,
+                tab: 'orders' as StudentSection,
                 title: 'ההזמנות שלי',
                 count: `${activeVouchersCount} בתוקף`,
                 icon: <QrCode className="h-5 w-5" />,
               },
               {
-                tab: 'campaigns' as PortalTab,
+                tab: 'campaigns' as StudentSection,
                 title: 'רכישות קבוצתיות',
                 count: `${campaigns.length} פעילים`,
                 icon: <Users className="h-5 w-5" />,
               },
               {
-                tab: 'announcements' as PortalTab,
+                tab: 'announcements' as StudentSection,
                 title: 'לוח הודעות האגודה',
                 count: `${announcements.length} עדכונים`,
                 icon: <Megaphone className="h-5 w-5" />,
@@ -531,16 +613,12 @@ export function StudentPortalPage() {
         )}
 
         {isLoadingData ? (
-          <div className="flex items-center justify-center rounded-3xl border border-[#EAE6DF] bg-white py-16 text-slate-500">
-            <Loader2 className="ml-2 h-5 w-5 animate-spin text-[#6C3DFF]" />
-            <span>טוען נתונים מהקמפוס...</span>
-          </div>
+          <CardGridSkeleton count={3} />
         ) : (
           <>
-            {/* HOME OVERVIEW: Benefits + Notice Board + Group Purchases */}
+            {/* HOME */}
             {activeTab === 'home' && (
               <div className="space-y-8">
-                {/* Claimable Benefits */}
                 <section className="space-y-4">
                   <div className="flex items-center justify-between">
                     <h2 className="text-xl font-black text-[#0F0F17]">
@@ -554,12 +632,19 @@ export function StudentPortalPage() {
                       הצג הכל
                     </button>
                   </div>
-                  <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                    {filteredBenefits.slice(0, 3).map(renderBenefitCard)}
-                  </div>
+                  {filteredBenefits.length === 0 ? (
+                    <EmptyState
+                      icon={<Gift className="h-6 w-6" />}
+                      title="אין הטבות זמינות כרגע"
+                      description="בקרוב יעלו הטבות חדשות מאגודת הסטודנטים שלך."
+                    />
+                  ) : (
+                    <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                      {filteredBenefits.slice(0, 3).map(renderBenefitCard)}
+                    </div>
+                  )}
                 </section>
 
-                {/* Union Notice Board */}
                 <section className="space-y-4">
                   <div className="flex items-center justify-between">
                     <h2 className="text-xl font-black text-[#0F0F17]">
@@ -573,13 +658,16 @@ export function StudentPortalPage() {
                       כל ההודעות
                     </button>
                   </div>
-                  <div className="grid gap-4 md:grid-cols-2">
-                    {filteredAnnouncements.slice(0, 4).map((ann) => (
-                      <article
-                        key={ann.id}
-                        className="sp-card flex flex-col justify-between p-5"
-                      >
-                        <div>
+                  {filteredAnnouncements.length === 0 ? (
+                    <EmptyState
+                      icon={<Megaphone className="h-6 w-6" />}
+                      title="אין הודעות חדשות"
+                      description="הודעות מאגודת הסטודנטים שלך יופיעו כאן."
+                    />
+                  ) : (
+                    <div className="grid gap-4 md:grid-cols-2">
+                      {filteredAnnouncements.slice(0, 4).map((ann) => (
+                        <article key={ann.id} className="sp-card p-5">
                           <div className="flex items-center justify-between gap-2">
                             <span className="rounded-full bg-[#EDE7FF] px-3 py-0.5 text-xs font-extrabold text-[#6C3DFF]">
                               {ann.tag}
@@ -587,7 +675,7 @@ export function StudentPortalPage() {
                             {ann.pinned && (
                               <span className="inline-flex items-center gap-1 text-xs font-bold text-[#6C3DFF]">
                                 <Pin className="h-3.5 w-3.5" />
-                                <span>נעוץ</span>
+                                נעוץ
                               </span>
                             )}
                           </div>
@@ -597,13 +685,12 @@ export function StudentPortalPage() {
                           <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
                             {ann.body}
                           </p>
-                        </div>
-                      </article>
-                    ))}
-                  </div>
+                        </article>
+                      ))}
+                    </div>
+                  )}
                 </section>
 
-                {/* Group Purchases Preview */}
                 <section className="space-y-4">
                   <div className="flex items-center justify-between">
                     <h2 className="text-xl font-black text-[#0F0F17]">
@@ -625,7 +712,7 @@ export function StudentPortalPage() {
               </div>
             )}
 
-            {/* BENEFITS TAB */}
+            {/* BENEFITS */}
             {activeTab === 'benefits' && (
               <section className="space-y-5">
                 <div>
@@ -633,45 +720,49 @@ export function StudentPortalPage() {
                     הטבות סטודנטים ושוברי QR
                   </h1>
                   <p className="mt-1 text-sm text-slate-600">
-                    מזמינים הטבה בקליק ומקבלים כרטיס דיגיטלי אישי למימוש מיידי
-                    בקופה.
+                    מזמינים הטבה בקליק ומקבלים כרטיס דיגיטלי אישי למימוש מיידי.
                   </p>
                 </div>
-                <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                  {filteredBenefits.map(renderBenefitCard)}
-                </div>
+                {filteredBenefits.length === 0 ? (
+                  <EmptyState
+                    icon={<Gift className="h-6 w-6" />}
+                    title="לא נמצאו הטבות תואמות"
+                    description="נסו לשנות את מילות החיפוש או חזרו מאוחר יותר."
+                  />
+                ) : (
+                  <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                    {filteredBenefits.map(renderBenefitCard)}
+                  </div>
+                )}
               </section>
             )}
 
-            {/* MY ORDERS / QR VOUCHERS TAB */}
+            {/* MY ORDERS / QR */}
             {activeTab === 'orders' && (
               <section className="space-y-5">
                 <div>
                   <h1 className="text-2xl font-black text-[#0F0F17]">
-                    ההזמנות שלי — שוברי QR דיגיטליים
+                    ההזמנות שלי (QR)
                   </h1>
                   <p className="mt-1 text-sm text-slate-600">
-                    כל השוברים שהפקת שמורים כאן וזמינים להצגה וסריקה בכל רגע.
+                    כל השוברים שהפקת שמורים כאן באופן קבוע וזמינים לסריקה בקופה.
                   </p>
                 </div>
-
                 {redemptions.length === 0 ? (
-                  <div className="sp-card p-10 text-center">
-                    <QrCode className="mx-auto h-10 w-10 text-[#6C3DFF]" />
-                    <p className="mt-3 text-base font-extrabold text-[#0F0F17]">
-                      עדיין אין לך שוברים פעילים
-                    </p>
-                    <p className="mt-1 text-sm text-slate-500">
-                      בחרו הטבה מהרשימה כדי להפיק את כרטיס ה-QR הראשון שלכם.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('benefits')}
-                      className="sp-btn-primary mt-5 px-5 py-2.5 text-sm cursor-pointer"
-                    >
-                      לצפייה בהטבות הזמינות
-                    </button>
-                  </div>
+                  <EmptyState
+                    icon={<QrCode className="h-6 w-6" />}
+                    title="עדיין לא הפקת שוברי הטבה"
+                    description="בחרו הטבה זמינה כדי להפיק את כרטיס ה-QR הדיגיטלי הראשון שלכם."
+                    action={
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('benefits')}
+                        className="sp-btn-primary px-5 py-2.5 text-sm cursor-pointer"
+                      >
+                        לצפייה בהטבות
+                      </button>
+                    }
+                  />
                 ) : (
                   <div className="grid gap-5 md:grid-cols-2">
                     {redemptions.map((v) => {
@@ -684,17 +775,7 @@ export function StudentPortalPage() {
                         >
                           <div className="min-w-0 space-y-2">
                             <div className="flex flex-wrap items-center gap-2">
-                              {isActive ? (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-extrabold text-emerald-700">
-                                  <CheckCircle2 className="h-3.5 w-3.5" />
-                                  <span>בתוקף למימוש</span>
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-extrabold text-slate-600">
-                                  <Clock className="h-3.5 w-3.5" />
-                                  <span>מומש</span>
-                                </span>
-                              )}
+                              <VoucherStatusBadge status={v.status} />
                               <span
                                 dir="ltr"
                                 className="rounded-lg bg-[#F8F6F3] px-2 py-0.5 font-mono text-xs font-black text-[#0F0F17]"
@@ -702,14 +783,12 @@ export function StudentPortalPage() {
                                 {v.order_code}
                               </span>
                             </div>
-
                             <h3 className="truncate text-base font-extrabold text-[#0F0F17]">
                               {v.benefit_title}
                             </h3>
                             <p className="text-xs font-semibold text-slate-500">
                               {v.merchant_name} • {v.discount_label}
                             </p>
-
                             <button
                               id={`open-voucher-btn-${v.id}`}
                               type="button"
@@ -724,9 +803,8 @@ export function StudentPortalPage() {
                           <button
                             type="button"
                             onClick={() => setActiveVoucherModal(v)}
-                            aria-label={`הגדל קוד QR עבור ${v.benefit_title}`}
-                            className={`shrink-0 rounded-2xl border border-[#EAE6DF] bg-[#F8F6F3] p-2.5 transition-transform hover:scale-105 cursor-pointer ${
-                              !isActive ? 'opacity-45 grayscale' : ''
+                            className={`shrink-0 rounded-2xl border border-[#EAE6DF] bg-[#F8F6F3] p-2.5 cursor-pointer ${
+                              !isActive ? 'opacity-40 grayscale' : ''
                             }`}
                           >
                             <QRCodeSVG
@@ -744,7 +822,7 @@ export function StudentPortalPage() {
               </section>
             )}
 
-            {/* GROUP PURCHASES TAB */}
+            {/* GROUP CAMPAIGNS */}
             {activeTab === 'campaigns' && (
               <section className="space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -753,25 +831,34 @@ export function StudentPortalPage() {
                       רכישות קבוצתיות פעילות
                     </h1>
                     <p className="mt-1 text-sm text-slate-600">
-                      הצטרפו לקמפיינים קיימים בקליק או פתחו בקשת ביקוש חדשה.
+                      הצטרפו בקליק לקמפיינים קיימים או פתחו בקשת ביקוש חדשה.
                     </p>
                   </div>
-                  <Link
-                    to="/submit"
-                    className="sp-btn-primary inline-flex items-center gap-1.5 px-4 py-2.5 text-xs"
+                  <button
+                    type="button"
+                    onClick={() => setDemandModalOpen(true)}
+                    className="sp-btn-primary inline-flex items-center gap-1.5 px-4 py-2.5 text-xs cursor-pointer"
                   >
                     <PlusCircle className="h-4 w-4" />
-                    <span>בקשת ביקוש חדשה</span>
-                  </Link>
+                    <span>פתיחת בקשת ביקוש חדשה</span>
+                  </button>
                 </div>
                 <NonBindingNotice compact />
-                <div className="grid gap-5 md:grid-cols-2">
-                  {filteredCampaigns.map(renderCampaignCard)}
-                </div>
+                {filteredCampaigns.length === 0 ? (
+                  <EmptyState
+                    icon={<ShoppingBag className="h-6 w-6" />}
+                    title="אין קמפיינים תואמים"
+                    description="ניתן לפתוח בקשת ביקוש חדשה עבור כל מוצר או שירות."
+                  />
+                ) : (
+                  <div className="grid gap-5 md:grid-cols-2">
+                    {filteredCampaigns.map(renderCampaignCard)}
+                  </div>
+                )}
               </section>
             )}
 
-            {/* UNION NOTICE BOARD TAB */}
+            {/* ANNOUNCEMENTS */}
             {activeTab === 'announcements' && (
               <section className="space-y-5">
                 <div>
@@ -779,87 +866,286 @@ export function StudentPortalPage() {
                     לוח הודעות אגודת הסטודנטים
                   </h1>
                   <p className="mt-1 text-sm text-slate-600">
-                    עדכונים שוטפים, מלגות ושירותים בקמפוס {student.campus}.
+                    כל ההודעות והעדכונים הרשמיים בקמפוס {student.campus}.
                   </p>
                 </div>
-                <div className="space-y-4">
-                  {filteredAnnouncements.map((ann) => (
-                    <article key={ann.id} className="sp-card overflow-hidden p-6">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="rounded-full bg-[#EDE7FF] px-3 py-1 text-xs font-extrabold text-[#6C3DFF]">
-                          {ann.tag}
-                        </span>
-                        {ann.pinned && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-800">
-                            <Pin className="h-3.5 w-3.5" />
-                            <span>הודעה נעוצה</span>
+                {filteredAnnouncements.length === 0 ? (
+                  <EmptyState
+                    icon={<Megaphone className="h-6 w-6" />}
+                    title="אין הודעות בלוח כרגע"
+                    description="עדכוני אגודת הסטודנטים יופיעו כאן ברגע שיפורסמו."
+                  />
+                ) : (
+                  <div className="space-y-4">
+                    {filteredAnnouncements.map((ann) => (
+                      <article key={ann.id} className="sp-card overflow-hidden p-6">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="rounded-full bg-[#EDE7FF] px-3 py-1 text-xs font-extrabold text-[#6C3DFF]">
+                            {ann.tag}
                           </span>
+                          {ann.pinned && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-[#F59E0B]">
+                              <Pin className="h-3.5 w-3.5" />
+                              הודעה נעוצה
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="mt-3 text-lg font-extrabold text-[#0F0F17]">
+                          {ann.title}
+                        </h3>
+                        <p className="mt-2 text-sm leading-relaxed text-slate-600">
+                          {ann.body}
+                        </p>
+                        {ann.image_url && (
+                          <img
+                            src={ann.image_url}
+                            alt={ann.title}
+                            className="mt-4 max-h-64 w-full rounded-2xl object-cover"
+                          />
                         )}
-                      </div>
-                      <h3 className="mt-3 text-lg font-extrabold text-[#0F0F17]">
-                        {ann.title}
-                      </h3>
-                      <p className="mt-2 text-sm leading-relaxed text-slate-600">
-                        {ann.body}
-                      </p>
-                      {ann.image_url && (
-                        <img
-                          src={ann.image_url}
-                          alt={ann.title}
-                          className="mt-4 max-h-64 w-full rounded-2xl object-cover"
-                        />
-                      )}
-                    </article>
-                  ))}
-                </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
               </section>
             )}
 
-            {/* EVENTS TAB */}
+            {/* EVENTS */}
             {activeTab === 'events' && (
               <section className="space-y-5">
                 <div>
                   <h1 className="text-2xl font-black text-[#0F0F17]">
-                    אירועים ועדכונים בקמפוס
+                    אירועים בקמפוס
                   </h1>
                   <p className="mt-1 text-sm text-slate-600">
-                    כל הפעילויות, הירידים והערבים החברתיים של האגודה.
+                    ירידים, הופעות, סדנאות ומפגשים בקמפוס {student.campus}.
                   </p>
                 </div>
-                <div className="grid gap-5 md:grid-cols-2">
-                  {filteredEvents.map((ev) => (
-                    <article
-                      key={ev.id}
-                      className="sp-card overflow-hidden"
+                {filteredEvents.length === 0 ? (
+                  <EmptyState
+                    icon={<Calendar className="h-6 w-6" />}
+                    title="אין אירועים קרובים כרגע"
+                    description="אירועי האגודה הקרובים יתפרסמו כאן בקרוב."
+                  />
+                ) : (
+                  <div className="grid gap-5 md:grid-cols-2">
+                    {filteredEvents.map((ev) => (
+                      <article key={ev.id} className="sp-card overflow-hidden">
+                        {ev.image_url && (
+                          <img
+                            src={ev.image_url}
+                            alt={ev.title}
+                            className="h-44 w-full object-cover"
+                          />
+                        )}
+                        <div className="p-5">
+                          <p className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#6C3DFF]">
+                            <Calendar className="h-3.5 w-3.5" />
+                            <span>{ev.date_text}</span>
+                          </p>
+                          <h3 className="mt-2 text-lg font-extrabold text-[#0F0F17]">
+                            {ev.title}
+                          </h3>
+                          {ev.description && (
+                            <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+                              {ev.description}
+                            </p>
+                          )}
+                          <p className="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-slate-500">
+                            <MapPin className="h-4 w-4 text-slate-400" />
+                            <span>{ev.location}</span>
+                          </p>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* PROFILE */}
+            {activeTab === 'profile' && (
+              <section className="max-w-2xl space-y-6">
+                <div>
+                  <h1 className="text-2xl font-black text-[#0F0F17]">
+                    הפרופיל שלי
+                  </h1>
+                  <p className="mt-1 text-sm text-slate-600">
+                    פרטי חשבון הסטודנט, סטטוס אימות אקדמי וסיכום פעילות.
+                  </p>
+                </div>
+
+                <div className="sp-card p-6 space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAE6DF] pb-4">
+                    <div>
+                      <p className="text-lg font-black text-[#0F0F17]">
+                        {student.full_name}
+                      </p>
+                      <p dir="ltr" className="text-right text-xs text-slate-500">
+                        {student.email}
+                      </p>
+                    </div>
+                    {student.is_verified ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-extrabold text-[#10B981]">
+                        <BadgeCheck className="h-4 w-4" />
+                        סטודנט מאומת
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-[#F8F6F3] px-3 py-1 text-xs font-bold text-slate-600">
+                        חשבון סטודנט פעיל
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-3">
+                    <div className="rounded-2xl bg-[#F8F6F3] p-3.5">
+                      <p className="text-[11px] font-bold text-slate-500">מוסד לימודים</p>
+                      <p className="mt-1 text-xs font-extrabold text-[#0F0F17]">
+                        {student.campus}
+                      </p>
+                    </div>
+                    <div className="rounded-2xl bg-[#EDE7FF]/70 p-3.5">
+                      <p className="text-[11px] font-bold text-[#6C3DFF]">שוברים שהופקו</p>
+                      <p className="mt-1 text-xl font-black text-[#6C3DFF]">
+                        {redemptions.length}
+                      </p>
+                    </div>
+                    <div className="rounded-2xl bg-emerald-50 p-3.5">
+                      <p className="text-[11px] font-bold text-[#10B981]">קמפיינים שלי</p>
+                      <p className="mt-1 text-xl font-black text-[#10B981]">
+                        {campaigns.filter((c) => c.is_joined).length}
+                      </p>
+                    </div>
+                  </div>
+
+                  <form onSubmit={handleSaveProfile} className="space-y-4 pt-2">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                        שם מלא לתצוגה על שוברי QR
+                      </label>
+                      <input
+                        id="profile-fullname-input"
+                        required
+                        minLength={2}
+                        value={profileName}
+                        onChange={(e) => setProfileNameDraft(e.target.value)}
+                        className="sp-input"
+                      />
+                    </div>
+                    <button
+                      id="profile-save-btn"
+                      type="submit"
+                      disabled={savingProfile}
+                      className="sp-btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-xs cursor-pointer"
                     >
-                      {ev.image_url && (
-                        <img
-                          src={ev.image_url}
-                          alt={ev.title}
-                          className="h-44 w-full object-cover"
-                        />
+                      {savingProfile ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Save className="h-3.5 w-3.5" />
                       )}
-                      <div className="p-5">
-                        <p className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#6C3DFF]">
-                          <Calendar className="h-3.5 w-3.5" />
-                          <span>{ev.date_text}</span>
-                        </p>
-                        <h3 className="mt-2 text-lg font-extrabold text-[#0F0F17]">
-                          {ev.title}
-                        </h3>
-                        <p className="mt-1.5 inline-flex items-center gap-1.5 text-sm text-slate-600">
-                          <MapPin className="h-4 w-4 text-slate-400" />
-                          <span>{ev.location}</span>
-                        </p>
-                      </div>
-                    </article>
-                  ))}
+                      <span>שמירת שינויים</span>
+                    </button>
+                  </form>
                 </div>
               </section>
             )}
           </>
         )}
       </div>
+
+      {/* Create New Demand Request Modal */}
+      {demandModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F0F17]/60 p-4 backdrop-blur-xs"
+          onClick={() => setDemandModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg rounded-3xl border border-[#EAE6DF] bg-white p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-lg font-black text-[#0F0F17]">
+                פתיחת בקשת ביקוש חדשה
+              </h2>
+              <button
+                type="button"
+                onClick={() => setDemandModalOpen(false)}
+                className="rounded-xl p-1.5 text-slate-400 hover:bg-[#F8F6F3] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <NonBindingNotice compact className="mt-3" />
+            <form onSubmit={handleCreateDemand} className="mt-4 space-y-3.5">
+              <input
+                required
+                minLength={3}
+                value={demandTitle}
+                onChange={(e) => setDemandTitle(e.target.value)}
+                placeholder="מה המוצר או השירות המבוקש? *"
+                className="sp-input"
+              />
+              <div className="grid grid-cols-2 gap-3">
+                <select
+                  value={demandCategory}
+                  onChange={(e) => setDemandCategory(e.target.value)}
+                  className="sp-input text-sm"
+                >
+                  {CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  value={demandBudget}
+                  onChange={(e) => setDemandBudget(e.target.value)}
+                  placeholder="תקציב יעד (₪) *"
+                  className="sp-input"
+                />
+              </div>
+              <input
+                type="number"
+                min={5}
+                max={5000}
+                value={demandThreshold}
+                onChange={(e) => setDemandThreshold(e.target.value)}
+                placeholder="יעד סטודנטים מתעניינים (ברירת מחדל 50)"
+                className="sp-input"
+              />
+              <textarea
+                rows={3}
+                value={demandNotes}
+                onChange={(e) => setDemandNotes(e.target.value)}
+                placeholder="העדפות ודגשים (אופציונלי)"
+                className="sp-input resize-none"
+              />
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDemandModalOpen(false)}
+                  className="sp-btn-secondary px-4 py-2 text-xs cursor-pointer"
+                >
+                  ביטול
+                </button>
+                <button
+                  type="submit"
+                  disabled={creatingDemand}
+                  className="sp-btn-primary inline-flex items-center gap-1.5 px-5 py-2 text-xs cursor-pointer"
+                >
+                  {creatingDemand && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  <span>פתח קמפיין ביקוש</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {activeVoucherModal && (
         <DigitalVoucherModal

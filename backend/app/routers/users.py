@@ -1,23 +1,30 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import func, select
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
 from app.models import (
+    AuditLog,
     Benefit,
     Campaign,
     Campus,
     DemandRequest,
     Student,
+    UserRole,
     VoucherRedemption,
     VoucherStatus,
 )
 from app.routers.deps import require_super_admin
 from app.schemas.auth import (
     AdminOverviewResponse,
+    AuditLogPageResponse,
+    AuditLogResponse,
+    CampusStatsItem,
     StudentResponse,
     UserRoleUpdate,
+    UserStatusUpdate,
 )
+from app.services.audit_service import record_audit
 from app.services.auth_service import serialize_student
 
 users_router = APIRouter(prefix="/users", tags=["Users"])
@@ -27,27 +34,46 @@ admin_router = APIRouter(prefix="/admin", tags=["Admin"])
 @users_router.get(
     "",
     response_model=list[StudentResponse],
-    summary="List all registered users with roles and campus assignments (super_admin only)",
+    summary="Search & filter registered users (super_admin only)",
 )
 def list_users(
+    q: str | None = Query(default=None),
+    role: UserRole | None = Query(default=None),
+    campus_id: int | None = Query(default=None),
+    is_active: bool | None = Query(default=None),
     db: Session = Depends(get_db),
     _admin: Student = Depends(require_super_admin),
 ) -> list[StudentResponse]:
-    rows = (
-        db.scalars(
-            select(Student)
-            .options(joinedload(Student.campus_obj))
-            .order_by(Student.created_at.desc(), Student.id.desc())
-        )
-        .unique()
-        .all()
+    stmt = (
+        select(Student)
+        .options(joinedload(Student.campus_obj))
+        .order_by(Student.created_at.desc(), Student.id.desc())
     )
-    # Exclude synthetic seed accounts from admin user management table clutter if desired?
-    # Keep real accounts first, filter out synthetic studentN@mta.ac.il pool so admin UI is crisp & readable
+    if role is not None:
+        stmt = stmt.where(Student.role == role.value)
+    if campus_id is not None:
+        stmt = stmt.where(Student.campus_id == campus_id)
+    if is_active is not None:
+        stmt = stmt.where(Student.is_active.is_(is_active))
+    if q and q.strip():
+        pattern = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(
+                Student.full_name.ilike(pattern),
+                Student.email.ilike(pattern),
+                Student.campus.ilike(pattern),
+            )
+        )
+
+    rows = db.scalars(stmt).unique().all()
     filtered = [
         u
         for u in rows
-        if not (u.email.startswith("student") and u.email.endswith("@mta.ac.il") and u.full_name.startswith("סטודנט/ית #"))
+        if not (
+            u.email.startswith("student")
+            and u.email.endswith("@mta.ac.il")
+            and u.full_name.startswith("סטודנט/ית #")
+        )
     ]
     return [serialize_student(u, db) for u in filtered]
 
@@ -55,13 +81,13 @@ def list_users(
 @users_router.patch(
     "/{user_id}/role",
     response_model=StudentResponse,
-    summary="Assign a user's RBAC role and campus (super_admin only)",
+    summary="Assign a user's RBAC role and campus (super_admin only, with self-demotion guard)",
 )
 def update_user_role(
     user_id: int,
     payload: UserRoleUpdate,
     db: Session = Depends(get_db),
-    _admin: Student = Depends(require_super_admin),
+    admin: Student = Depends(require_super_admin),
 ) -> StudentResponse:
     user = db.scalar(
         select(Student)
@@ -74,6 +100,14 @@ def update_user_role(
             detail="המשתמש המבוקש לא נמצא",
         )
 
+    if user.id == admin.id and payload.role != UserRole.SUPER_ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="לא ניתן להוריד הרשאה לעצמך כמנהל מערכת",
+        )
+
+    old_role = user.role
+    old_campus_id = user.campus_id
     user.role = payload.role.value
 
     if payload.campus_id is not None:
@@ -81,29 +115,169 @@ def update_user_role(
         if campus is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="הקמפוס המבוקש לא נמצא",
+                detail="המוסד האקדמי המבוקש לא נמצא",
             )
         user.campus_id = campus.id
         user.campus = campus.name
 
     db.add(user)
+    record_audit(
+        db,
+        actor=admin,
+        action="user.role_update",
+        entity_type="user",
+        entity_id=user.id,
+        details={
+            "target_email": user.email,
+            "old_role": old_role,
+            "new_role": user.role,
+            "old_campus_id": old_campus_id,
+            "new_campus_id": user.campus_id,
+        },
+    )
     db.commit()
     db.refresh(user)
     return serialize_student(user, db)
 
 
+@users_router.patch(
+    "/{user_id}/status",
+    response_model=StudentResponse,
+    summary="Suspend or reactivate a user account (super_admin only, with self-suspension guard)",
+)
+def update_user_status(
+    user_id: int,
+    payload: UserStatusUpdate,
+    db: Session = Depends(get_db),
+    admin: Student = Depends(require_super_admin),
+) -> StudentResponse:
+    user = db.scalar(
+        select(Student)
+        .options(joinedload(Student.campus_obj))
+        .where(Student.id == user_id)
+    )
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="המשתמש המבוקש לא נמצא",
+        )
+
+    if user.id == admin.id and not payload.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="לא ניתן להשעות את החשבון האישי שלך",
+        )
+
+    user.is_active = payload.is_active
+    db.add(user)
+    record_audit(
+        db,
+        actor=admin,
+        action="user.activate" if user.is_active else "user.suspend",
+        entity_type="user",
+        entity_id=user.id,
+        details={"target_email": user.email, "is_active": user.is_active},
+    )
+    db.commit()
+    db.refresh(user)
+    return serialize_student(user, db)
+
+
+@users_router.delete(
+    "/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a user account (super_admin only, with self-deletion guard)",
+)
+def delete_user(
+    user_id: int,
+    db: Session = Depends(get_db),
+    admin: Student = Depends(require_super_admin),
+) -> None:
+    user = db.get(Student, user_id)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="המשתמש המבוקש לא נמצא",
+        )
+    if user.id == admin.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="לא ניתן למחוק את החשבון האישי שלך",
+        )
+
+    target_email = user.email
+    db.delete(user)
+    record_audit(
+        db,
+        actor=admin,
+        action="user.delete",
+        entity_type="user",
+        entity_id=user_id,
+        details={"target_email": target_email},
+    )
+    db.commit()
+
+
 @admin_router.get(
     "/overview",
     response_model=AdminOverviewResponse,
-    summary="Platform KPI overview metrics (super_admin only)",
+    summary="Platform KPI overview metrics + per-campus breakdown (super_admin only)",
 )
 def get_admin_overview(
     db: Session = Depends(get_db),
     _admin: Student = Depends(require_super_admin),
 ) -> AdminOverviewResponse:
+    campuses = db.scalars(select(Campus).order_by(Campus.id.asc())).all()
+
+    student_counts = dict(
+        db.execute(
+            select(Student.campus_id, func.count(Student.id))
+            .where(Student.campus_id.is_not(None))
+            .group_by(Student.campus_id)
+        ).all()
+    )
+    voucher_counts = dict(
+        db.execute(
+            select(Student.campus_id, func.count(VoucherRedemption.id))
+            .join(VoucherRedemption, VoucherRedemption.user_id == Student.id)
+            .where(Student.campus_id.is_not(None))
+            .group_by(Student.campus_id)
+        ).all()
+    )
+    redeemed_counts = dict(
+        db.execute(
+            select(Student.campus_id, func.count(VoucherRedemption.id))
+            .join(VoucherRedemption, VoucherRedemption.user_id == Student.id)
+            .where(
+                Student.campus_id.is_not(None),
+                VoucherRedemption.status == VoucherStatus.REDEEMED.value,
+            )
+            .group_by(Student.campus_id)
+        ).all()
+    )
+
+    breakdown = [
+        CampusStatsItem(
+            campus_id=c.id,
+            campus_name=c.name,
+            code=c.code,
+            primary_color=c.primary_color,
+            is_active=c.is_active,
+            student_count=int(student_counts.get(c.id, 0)),
+            voucher_count=int(voucher_counts.get(c.id, 0)),
+            redeemed_count=int(redeemed_counts.get(c.id, 0)),
+        )
+        for c in campuses
+    ]
+
     return AdminOverviewResponse(
         total_users=int(db.scalar(select(func.count(Student.id))) or 0),
-        total_campuses=int(db.scalar(select(func.count(Campus.id))) or 0),
+        active_users=int(
+            db.scalar(select(func.count(Student.id)).where(Student.is_active.is_(True)))
+            or 0
+        ),
+        total_campuses=len(campuses),
+        active_campuses=sum(1 for c in campuses if c.is_active),
         total_campaigns=int(db.scalar(select(func.count(Campaign.id))) or 0),
         total_demands=int(db.scalar(select(func.count(DemandRequest.id))) or 0),
         total_benefits=int(db.scalar(select(func.count(Benefit.id))) or 0),
@@ -116,4 +290,54 @@ def get_admin_overview(
             )
             or 0
         ),
+        revoked_vouchers=int(
+            db.scalar(
+                select(func.count(VoucherRedemption.id)).where(
+                    VoucherRedemption.status == VoucherStatus.REVOKED.value
+                )
+            )
+            or 0
+        ),
+        campus_breakdown=breakdown,
+    )
+
+
+@admin_router.get(
+    "/audit-logs",
+    response_model=AuditLogPageResponse,
+    summary="Paginated, filterable AuditLog viewer (super_admin only)",
+)
+def list_audit_logs(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    action: str | None = Query(default=None),
+    entity_type: str | None = Query(default=None),
+    actor_email: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    _admin: Student = Depends(require_super_admin),
+) -> AuditLogPageResponse:
+    base_stmt = select(AuditLog)
+    if action and action.strip():
+        base_stmt = base_stmt.where(AuditLog.action.ilike(f"%{action.strip()}%"))
+    if entity_type and entity_type.strip():
+        base_stmt = base_stmt.where(AuditLog.entity_type == entity_type.strip())
+    if actor_email and actor_email.strip():
+        base_stmt = base_stmt.where(
+            AuditLog.actor_email.ilike(f"%{actor_email.strip()}%")
+        )
+
+    total = int(
+        db.scalar(select(func.count()).select_from(base_stmt.subquery())) or 0
+    )
+    items = db.scalars(
+        base_stmt.order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+
+    return AuditLogPageResponse(
+        items=[AuditLogResponse.model_validate(item) for item in items],
+        total=total,
+        page=page,
+        page_size=page_size,
     )
