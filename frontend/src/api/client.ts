@@ -1,5 +1,10 @@
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL?.replace(/\/+$/, '') || '/api/v1';
+const API_ROOT = (
+  import.meta.env.VITE_API_URL || 'http://localhost:8000'
+).replace(/\/+$/, '');
+
+const API_BASE_URL = API_ROOT.endsWith('/api/v1')
+  ? API_ROOT
+  : `${API_ROOT}/api/v1`;
 
 export const AUTH_TOKEN_KEY = 'student_power_access_token';
 

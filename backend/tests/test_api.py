@@ -216,3 +216,28 @@ def test_campaign_auto_qualifies_when_threshold_reached(client: TestClient):
     assert final_join.status_code == 201
     assert final_join.json()["interested_count"] == 5
     assert final_join.json()["status"] == "Qualified"
+
+
+def test_production_settings_normalization_and_cors(monkeypatch):
+    from app.core.config import Settings, normalize_database_url
+
+    assert (
+        normalize_database_url("postgres://user:pass@host:5432/student_power")
+        == "postgresql://user:pass@host:5432/student_power"
+    )
+
+    monkeypatch.setenv("DATABASE_URL", "postgres://u:p@db.render.com:5432/sp")
+    monkeypatch.setenv("SECRET_KEY", "prod-super-secret")
+    monkeypatch.setenv(
+        "ALLOWED_ORIGINS",
+        "https://student-power.vercel.app, http://localhost:5173/",
+    )
+
+    cfg = Settings(_env_file=None)
+    assert cfg.database_url == "postgresql://u:p@db.render.com:5432/sp"
+    assert cfg.secret_key == "prod-super-secret"
+    assert cfg.allowed_origin_list == [
+        "https://student-power.vercel.app",
+        "http://localhost:5173",
+    ]
+

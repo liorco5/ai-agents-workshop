@@ -1,5 +1,18 @@
 from functools import lru_cache
+from dotenv import load_dotenv
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Load .env into os.environ for local development while letting platform env vars take precedence.
+load_dotenv()
+
+
+def normalize_database_url(url: str) -> str:
+    """Normalize legacy postgres:// URLs (e.g. Render) to SQLAlchemy-compatible postgresql://."""
+    cleaned = url.strip()
+    if cleaned.startswith("postgres://"):
+        return cleaned.replace("postgres://", "postgresql://", 1)
+    return cleaned
 
 
 class Settings(BaseSettings):
@@ -9,30 +22,51 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,
     )
 
     app_name: str = "Student Power API"
     app_version: str = "0.1.0"
     environment: str = "development"
 
-    # SQLite locally; drop-in compatible with PostgreSQL via DATABASE_URL
-    database_url: str = "sqlite:///./student_power.db"
+    # SQLite locally; PostgreSQL via DATABASE_URL on Render
+    database_url: str = Field(
+        default="sqlite:///./student_power.db",
+        validation_alias=AliasChoices("DATABASE_URL", "database_url"),
+    )
 
-    # JWT configuration
-    jwt_secret_key: str = "dev-only-student-power-secret-key-change-in-production"
+    # JWT configuration (reads SECRET_KEY in production; dev fallback locally)
+    secret_key: str = Field(
+        default="dev-only-student-power-secret-key-change-in-production",
+        validation_alias=AliasChoices("SECRET_KEY", "JWT_SECRET_KEY", "secret_key"),
+    )
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 60 * 24 * 7  # 7 days
 
-    # CORS origins (comma-separated string)
-    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000"
+    # CORS origins (comma-separated string, defaulting to local Vite dev server)
+    allowed_origins: str = Field(
+        default="http://localhost:5173",
+        validation_alias=AliasChoices("ALLOWED_ORIGINS", "CORS_ORIGINS", "allowed_origins"),
+    )
 
     # Default business configuration
     default_campus: str = "המכללה האקדמית תל אביב-יפו"
     default_campaign_threshold: int = 50
 
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _normalize_db_url(cls, value: str | None) -> str:
+        if not value or not str(value).strip():
+            return "sqlite:///./student_power.db"
+        return normalize_database_url(str(value))
+
     @property
-    def cors_origin_list(self) -> list[str]:
-        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+    def allowed_origin_list(self) -> list[str]:
+        return [
+            origin.strip().rstrip("/")
+            for origin in self.allowed_origins.split(",")
+            if origin.strip()
+        ]
 
 
 @lru_cache
