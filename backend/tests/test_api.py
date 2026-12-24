@@ -241,3 +241,214 @@ def test_production_settings_normalization_and_cors(monkeypatch):
         "http://localhost:5173",
     ]
 
+
+def test_campuses_rbac_union_cms_and_super_admin(client: TestClient):
+    # Public campuses endpoint returns the 3 seeded campuses
+    campuses_resp = client.get("/api/v1/campuses")
+    assert campuses_resp.status_code == 200
+    campuses = campuses_resp.json()
+    assert len(campuses) == 3
+    mta = next(c for c in campuses if c["name"] == "המכללה האקדמית תל אביב-יפו")
+    tau = next(c for c in campuses if c["name"] == "אוניברסיטת תל אביב")
+
+    # Log in as seeded student, union_manager, and super_admin
+    student_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "demo@mta.ac.il", "password": "Student123!"},
+    ).json()
+    union_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "union@mta.ac.il", "password": "Student123!"},
+    ).json()
+    admin_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@studentpower.co.il", "password": "Student123!"},
+    ).json()
+
+    assert student_login["student"]["role"] == "student"
+    assert union_login["student"]["role"] == "union_manager"
+    assert admin_login["student"]["role"] == "super_admin"
+
+    # Student cannot publish announcements or edit campus banner
+    forbidden_ann = client.post(
+        "/api/v1/announcements",
+        headers=_auth_header(student_login["access_token"]),
+        json={"title": "Test", "body": "Body"},
+    )
+    assert forbidden_ann.status_code == 403
+
+    # Union manager can update OWN campus banner, but NOT another campus or brand colors
+    ok_banner = client.patch(
+        f"/api/v1/campuses/{mta['id']}",
+        headers=_auth_header(union_login["access_token"]),
+        json={"banner_title": "כותרת חדשה מאגודת הסטודנטים"},
+    )
+    assert ok_banner.status_code == 200
+    assert ok_banner.json()["banner_title"] == "כותרת חדשה מאגודת הסטודנטים"
+
+    forbidden_other_campus = client.patch(
+        f"/api/v1/campuses/{tau['id']}",
+        headers=_auth_header(union_login["access_token"]),
+        json={"banner_title": "ניסיון עריכה"},
+    )
+    assert forbidden_other_campus.status_code == 403
+
+    forbidden_color = client.patch(
+        f"/api/v1/campuses/{mta['id']}",
+        headers=_auth_header(union_login["access_token"]),
+        json={"primary_color": "#000000"},
+    )
+    assert forbidden_color.status_code == 403
+
+    # Union manager can create, pin, and delete an announcement + create/delete an event
+    created_ann = client.post(
+        "/api/v1/announcements",
+        headers=_auth_header(union_login["access_token"]),
+        json={
+            "title": "חלוקת מחברות חינם",
+            "body": "היום ברחבת האגודה בין 11:00 ל-14:00",
+            "tag": "מתנה",
+            "pinned": False,
+        },
+    )
+    assert created_ann.status_code == 201
+    ann_id = created_ann.json()["id"]
+
+    pinned_ann = client.patch(
+        f"/api/v1/announcements/{ann_id}",
+        headers=_auth_header(union_login["access_token"]),
+        json={"pinned": True},
+    )
+    assert pinned_ann.status_code == 200
+    assert pinned_ann.json()["pinned"] is True
+
+    del_ann = client.delete(
+        f"/api/v1/announcements/{ann_id}",
+        headers=_auth_header(union_login["access_token"]),
+    )
+    assert del_ann.status_code == 204
+
+    created_ev = client.post(
+        "/api/v1/events",
+        headers=_auth_header(union_login["access_token"]),
+        json={
+            "title": "מרתון פייתון לפני מבחן",
+            "date_text": "יום רביעי • 18:00",
+            "location": "כיתה 204",
+        },
+    )
+    assert created_ev.status_code == 201
+    assert (
+        client.delete(
+            f"/api/v1/events/{created_ev.json()['id']}",
+            headers=_auth_header(union_login["access_token"]),
+        ).status_code
+        == 204
+    )
+
+    # Super admin can create a campus, view overview, and assign user roles
+    new_campus = client.post(
+        "/api/v1/campuses",
+        headers=_auth_header(admin_login["access_token"]),
+        json={
+            "name": "הטכניון",
+            "primary_color": "#0EA5E9",
+            "secondary_color": "#38BDF8",
+            "banner_title": "קהילת הטכניון",
+            "banner_subtitle": "הטבות בחיפה",
+        },
+    )
+    assert new_campus.status_code == 201
+    tech_id = new_campus.json()["id"]
+
+    overview = client.get(
+        "/api/v1/admin/overview",
+        headers=_auth_header(admin_login["access_token"]),
+    )
+    assert overview.status_code == 200
+    assert overview.json()["total_campuses"] == 4
+
+    role_update = client.patch(
+        f"/api/v1/users/{student_login['student']['id']}/role",
+        headers=_auth_header(admin_login["access_token"]),
+        json={"role": "union_manager", "campus_id": tech_id},
+    )
+    assert role_update.status_code == 200
+    assert role_update.json()["role"] == "union_manager"
+    assert role_update.json()["campus"] == "הטכניון"
+
+
+def test_benefit_claim_and_qr_voucher_verification_flow(client: TestClient):
+    student_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "demo@mta.ac.il", "password": "Student123!"},
+    ).json()
+    union_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "union@mta.ac.il", "password": "Student123!"},
+    ).json()
+
+    benefits = client.get("/api/v1/benefits").json()
+    assert len(benefits) >= 4
+    target_benefit = benefits[0]
+
+    # Student claims benefit -> gets unique order_code & signed qr_token
+    claim = client.post(
+        f"/api/v1/benefits/{target_benefit['id']}/claim",
+        headers=_auth_header(student_login["access_token"]),
+    )
+    assert claim.status_code == 201
+    voucher = claim.json()
+    assert voucher["order_code"].startswith("SP-")
+    assert voucher["qr_token"].startswith("SPV1.")
+    assert voucher["status"] == "active"
+    assert voucher["redeemed_at"] is None
+
+    # Appears in GET /redemptions/my
+    my_vouchers = client.get(
+        "/api/v1/redemptions/my",
+        headers=_auth_header(student_login["access_token"]),
+    )
+    assert my_vouchers.status_code == 200
+    assert any(v["order_code"] == voucher["order_code"] for v in my_vouchers.json())
+
+    # Student cannot self-redeem via /redemptions/verify
+    student_verify = client.post(
+        "/api/v1/redemptions/verify",
+        headers=_auth_header(student_login["access_token"]),
+        json={"order_code": voucher["order_code"], "mark_redeemed": True},
+    )
+    assert student_verify.status_code == 403
+
+    # Check validity without redeeming first (by qr_token)
+    check_only = client.post(
+        "/api/v1/redemptions/verify",
+        headers=_auth_header(union_login["access_token"]),
+        json={"qr_token": voucher["qr_token"], "mark_redeemed": False},
+    )
+    assert check_only.status_code == 200
+    assert check_only.json()["valid"] is True
+    assert check_only.json()["redemption"]["status"] == "active"
+
+    # Redeem by order_code -> transitions to redeemed with timestamp
+    redeem = client.post(
+        "/api/v1/redemptions/verify",
+        headers=_auth_header(union_login["access_token"]),
+        json={"order_code": voucher["order_code"], "mark_redeemed": True},
+    )
+    assert redeem.status_code == 200
+    redeem_data = redeem.json()
+    assert redeem_data["valid"] is True
+    assert redeem_data["redemption"]["status"] == "redeemed"
+    assert redeem_data["redemption"]["redeemed_at"] is not None
+
+    # Double redemption is cleanly rejected
+    second_attempt = client.post(
+        "/api/v1/redemptions/verify",
+        headers=_auth_header(union_login["access_token"]),
+        json={"order_code": voucher["order_code"], "mark_redeemed": True},
+    )
+    assert second_attempt.status_code == 200
+    assert second_attempt.json()["valid"] is False
+
+

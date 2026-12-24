@@ -1,12 +1,13 @@
+from collections.abc import Callable
+
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
 from app.core.security import decode_access_token
-from app.models.student import Student
-from app.services.auth_service import get_student_by_id
+from app.models.student import Student, UserRole
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -20,18 +21,24 @@ def _resolve_student_from_token(token: str, db: Session) -> Student | None:
         student_id = int(sub)
     except (jwt.PyJWTError, ValueError, TypeError):
         return None
-    return get_student_by_id(db, student_id)
+
+    return (
+        db.query(Student)
+        .options(joinedload(Student.campus_obj))
+        .filter(Student.id == student_id)
+        .first()
+    )
 
 
 def get_current_student(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> Student:
-    """Require a valid JWT bearer token and return the authenticated student."""
+    """Require a valid JWT bearer token and return the authenticated user."""
     if credentials is None or not credentials.credentials:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="יש להתחבר לחשבון הסטודנט כדי לבצע פעולה זו",
+            detail="יש להתחבר לחשבון כדי לבצע פעולה זו",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
@@ -49,7 +56,26 @@ def get_optional_student(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> Student | None:
-    """Return the authenticated student if a valid bearer token is provided, else None."""
+    """Return the authenticated user if a valid bearer token is provided, else None."""
     if credentials is None or not credentials.credentials:
         return None
     return _resolve_student_from_token(credentials.credentials, db)
+
+
+def require_roles(*allowed_roles: UserRole) -> Callable[[Student], Student]:
+    """Build a FastAPI dependency that enforces RBAC role membership."""
+    allowed_values = {role.value for role in allowed_roles}
+
+    def _checker(current_user: Student = Depends(get_current_student)) -> Student:
+        if current_user.role not in allowed_values:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="אין לך הרשאה מתאימה לבצע פעולה זו",
+            )
+        return current_user
+
+    return _checker
+
+
+require_union_or_admin = require_roles(UserRole.UNION_MANAGER, UserRole.SUPER_ADMIN)
+require_super_admin = require_roles(UserRole.SUPER_ADMIN)

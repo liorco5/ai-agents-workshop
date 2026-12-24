@@ -1,0 +1,201 @@
+import { useState } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
+import {
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  Store,
+  Ticket,
+  User,
+  X,
+} from 'lucide-react';
+import type { VoucherRedemption } from '../../types';
+import { BrandLogo } from '../common/BrandLogo';
+
+interface DigitalVoucherModalProps {
+  voucher: VoucherRedemption;
+  primaryColor?: string;
+  secondaryColor?: string;
+  onClose: () => void;
+}
+
+export function DigitalVoucherModal({
+  voucher,
+  primaryColor = '#6C3DFF',
+  secondaryColor = '#A855F7',
+  onClose,
+}: DigitalVoucherModalProps) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(voucher.order_code);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  const isActive = voucher.status === 'active';
+  const isRedeemed = voucher.status === 'redeemed';
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="voucher-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F0F17]/60 p-4 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="relative w-full max-w-md overflow-hidden rounded-3xl border border-[#EAE6DF] bg-white shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Top Branded Pass Header */}
+        <div
+          className="relative px-6 pb-6 pt-5 text-white"
+          style={{
+            background: `linear-gradient(135deg, ${primaryColor} 0%, ${secondaryColor} 100%)`,
+          }}
+        >
+          <div className="flex items-center justify-between gap-3">
+            <BrandLogo inverted size="sm" />
+            <button
+              id="close-voucher-modal-btn"
+              type="button"
+              onClick={onClose}
+              aria-label="סגור שובר"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25 cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="mt-5 flex items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-xs font-bold backdrop-blur-sm">
+                <Ticket className="h-3.5 w-3.5" />
+                <span>{voucher.discount_label}</span>
+              </div>
+              <h2
+                id="voucher-modal-title"
+                className="pt-1 text-xl font-black leading-snug"
+              >
+                {voucher.benefit_title}
+              </h2>
+              <p className="inline-flex items-center gap-1.5 text-sm font-medium text-white/90">
+                <Store className="h-4 w-4" />
+                <span>{voucher.merchant_name}</span>
+              </p>
+            </div>
+
+            <div className="shrink-0 rounded-2xl bg-white/18 px-3.5 py-2 text-center backdrop-blur-sm">
+              <p className="text-[11px] font-medium text-white/80">מחיר הטבה</p>
+              <p className="text-xl font-black">
+                {voucher.price === 0 ? 'חינם' : `₪${voucher.price}`}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Ticket Body + Perforation Divider */}
+        <div className="bg-white px-6 py-6">
+          {/* Status & Student Row */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0F0F17]">
+              <User className="h-4 w-4 text-[#6C3DFF]" />
+              <span>{voucher.student_name}</span>
+            </div>
+
+            {isActive ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-extrabold text-emerald-700">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <span>בתוקף למימוש</span>
+              </span>
+            ) : isRedeemed ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-3 py-1 text-xs font-extrabold text-slate-600">
+                <Check className="h-3.5 w-3.5" />
+                <span>מומש</span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-extrabold text-amber-800">
+                <Clock className="h-3.5 w-3.5" />
+                <span>פג תוקף</span>
+              </span>
+            )}
+          </div>
+
+          <p className="mt-1 text-xs text-slate-500">{voucher.student_campus}</p>
+
+          {/* Ticket Perforation Divider */}
+          <div className="ticket-divider my-6" />
+
+          {/* Scannable QR Code Section */}
+          <div className="flex flex-col items-center text-center">
+            <div
+              className={`rounded-2xl border-2 border-[#EAE6DF] bg-[#F8F6F3] p-4 ${
+                !isActive ? 'opacity-50 grayscale' : ''
+              }`}
+            >
+              <QRCodeSVG
+                value={voucher.qr_token}
+                size={172}
+                level="M"
+                bgColor="#F8F6F3"
+                fgColor="#0F0F17"
+              />
+            </div>
+
+            <p className="mt-3 text-xs font-medium text-slate-500">
+              הציגו קוד זה לסריקה בקופת בית העסק למימוש מיידי
+            </p>
+
+            {/* Human-Readable Personal Order ID with 1-Click Copy */}
+            <div className="mt-4 flex w-full items-center justify-between gap-2 rounded-2xl border border-[#EAE6DF] bg-[#F8F6F3] px-4 py-3">
+              <div className="text-right">
+                <p className="text-[11px] font-semibold text-slate-500">
+                  מספר הזמנה אישי
+                </p>
+                <p
+                  id="voucher-order-code"
+                  dir="ltr"
+                  className="font-mono text-lg font-black tracking-wider text-[#0F0F17]"
+                >
+                  {voucher.order_code}
+                </p>
+              </div>
+              <button
+                id="copy-order-code-btn"
+                type="button"
+                onClick={handleCopyCode}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#EAE6DF] bg-white px-3 py-2 text-xs font-bold text-[#6C3DFF] transition-colors hover:bg-[#EDE7FF] cursor-pointer"
+              >
+                {copied ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    <span className="text-emerald-700">הועתק!</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>העתק קוד</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="sp-btn-secondary mt-5 w-full py-2.5 text-sm cursor-pointer"
+          >
+            סגירה וחזרה לפורטל
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

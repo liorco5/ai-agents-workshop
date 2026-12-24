@@ -8,17 +8,28 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.agents.hooks import register_agent_hooks
 from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
+from app.db.migrations import ensure_schema_upgrades
 from app.db.seed import seed_initial_data
 import app.models  # noqa: F401 - ensures SQLAlchemy registers all models
-from app.routers import auth, campaigns, demands
+from app.routers import (
+    announcements,
+    auth,
+    benefits,
+    campaigns,
+    campuses,
+    demands,
+    events,
+    users,
+)
 
 logging.basicConfig(level=logging.INFO)
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Initialize database schema, seed demo data, and register agent event hooks."""
+    """Initialize/upgrade database schema, seed demo data, and register agent hooks."""
     Base.metadata.create_all(bind=engine)
+    ensure_schema_upgrades(engine)
     register_agent_hooks()
 
     db = SessionLocal()
@@ -35,10 +46,10 @@ def create_app() -> FastAPI:
 
     application = FastAPI(
         title=settings.app_name,
-        version=settings.app_version,
+        version="0.2.0",
         description=(
-            "Student Power MVP 1 API — Student purchasing-power demand aggregation "
-            "platform built as a modular monolith ready for LangGraph AI agents."
+            "Student Power API — Multi-campus student purchasing-power platform with "
+            "3-tier RBAC, Union CMS, and Digital Benefit Voucher & QR Code Redemption."
         ),
         lifespan=lifespan,
     )
@@ -53,8 +64,15 @@ def create_app() -> FastAPI:
 
     api_prefix = "/api/v1"
     application.include_router(auth.router, prefix=api_prefix)
+    application.include_router(campuses.router, prefix=api_prefix)
+    application.include_router(announcements.router, prefix=api_prefix)
+    application.include_router(events.router, prefix=api_prefix)
+    application.include_router(benefits.benefits_router, prefix=api_prefix)
+    application.include_router(benefits.redemptions_router, prefix=api_prefix)
     application.include_router(campaigns.router, prefix=api_prefix)
     application.include_router(demands.router, prefix=api_prefix)
+    application.include_router(users.users_router, prefix=api_prefix)
+    application.include_router(users.admin_router, prefix=api_prefix)
 
     @application.get("/health", tags=["System"])
     def health_check() -> dict[str, str]:

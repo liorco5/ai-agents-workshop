@@ -32,7 +32,7 @@ def register(
 @router.post(
     "/login",
     response_model=AuthTokenResponse,
-    summary="Log in with student email and password",
+    summary="Log in with email and password",
 )
 def login(
     payload: StudentLogin,
@@ -44,7 +44,7 @@ def login(
 @router.post(
     "/logout",
     response_model=LogoutResponse,
-    summary="Log out current student session",
+    summary="Log out current session",
 )
 def logout(
     _current_student: Student = Depends(get_current_student),
@@ -55,9 +55,10 @@ def logout(
 @router.get(
     "/me",
     response_model=StudentResponse,
-    summary="Get the currently authenticated student's profile",
+    summary="Get the currently authenticated user's profile including role and campus theme",
 )
 def get_me(
+    db: Session = Depends(get_db),
     current_student: Student = Depends(get_current_student),
 ) -> StudentResponse:
-    return StudentResponse.model_validate(current_student)
+    return auth_service.serialize_student(current_student, db)

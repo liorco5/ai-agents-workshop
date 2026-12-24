@@ -154,13 +154,18 @@ export function HomePage() {
   return (
     <div className="space-y-8">
       {/* Hero section */}
-      <section className="overflow-hidden rounded-3xl bg-[#0F213D] px-6 py-10 text-white shadow-lg sm:px-10 sm:py-12">
+      <section
+        className="overflow-hidden rounded-3xl px-6 py-10 text-white shadow-lg sm:px-10 sm:py-12"
+        style={{
+          background: 'linear-gradient(125deg, #6C3DFF 0%, #A855F7 100%)',
+        }}
+      >
         <div className="grid items-center gap-8 lg:grid-cols-12">
           <div className="space-y-5 lg:col-span-8">
-            <h1 className="text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl lg:text-[2.65rem]">
+            <h1 className="text-3xl font-black leading-tight tracking-tight sm:text-4xl lg:text-[2.65rem]">
               הופכים ביקוש סטודנטיאלי לכוח קנייה אמיתי
             </h1>
-            <p className="max-w-2xl text-base leading-relaxed text-slate-200 sm:text-lg">
+            <p className="max-w-2xl text-base leading-relaxed text-white/90 sm:text-lg">
               במקום שכל סטודנט יחפש הנחה לבד, Student Power מרכזת ביקוש משותף
               סביב הקמפוס והופכת אותו לקמפיינים קבוצתיים מול בתי עסק – להשגת
               מחירים ותנאים טובים בהרבה.
@@ -169,14 +174,14 @@ export function HomePage() {
               <Link
                 id="hero-submit-demand-btn"
                 to="/submit"
-                className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-blue-500"
+                className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-extrabold text-[#6C3DFF] shadow-sm transition-transform hover:-translate-y-0.5"
               >
                 <PlusCircle className="h-4 w-4" />
                 <span>פתח בקשת ביקוש חדשה</span>
               </Link>
               <a
                 href="#campaigns-feed"
-                className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-white/15"
+                className="inline-flex items-center gap-2 rounded-xl border border-white/25 bg-white/15 px-5 py-3 text-sm font-bold text-white transition-colors hover:bg-white/25"
               >
                 <span>צפה בקמפיינים פעילים</span>
               </a>

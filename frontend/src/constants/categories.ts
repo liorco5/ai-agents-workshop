@@ -5,8 +5,8 @@ export const DEFAULT_CAMPUS = 'המכללה האקדמית תל אביב-יפו'
 export const CAMPUS_SUGGESTIONS = [
   'המכללה האקדמית תל אביב-יפו',
   'אוניברסיטת תל אביב',
+  'אוניברסיטת בן-גוריון',
   'אוניברסיטת בר-אילן',
-  'אוניברסיטת בן-גוריון בנגב',
   'האוניברסיטה העברית בירושלים',
   'הטכניון',
   'אוניברסיטת רייכמן',
@@ -34,8 +34,8 @@ export const CAMPAIGN_STATUS_META: Record<CampaignStatus, StatusMeta> = {
     labelHe: 'איסוף ביקוש',
     labelEn: 'Collecting Demand',
     descriptionHe: 'אוספים הבעות עניין מסטודנטים עד להגעה ליעד הקבוצתי',
-    badgeClass: 'bg-blue-50 text-blue-800 border border-blue-200',
-    barClass: 'bg-blue-600',
+    badgeClass: 'bg-[#EDE7FF] text-[#6C3DFF] border border-[#DDD6FE]',
+    barClass: 'bg-[#6C3DFF]',
   },
   Qualified: {
     labelHe: 'הגיע ליעד',
@@ -48,7 +48,7 @@ export const CAMPAIGN_STATUS_META: Record<CampaignStatus, StatusMeta> = {
     labelHe: 'במחקר שוק',
     labelEn: 'Researching',
     descriptionHe: 'בדיקת ספקים, השוואת מחירים ובחינת הצעות קבוצתיות',
-    badgeClass: 'bg-teal-50 text-teal-800 border border-teal-200',
-    barClass: 'bg-teal-600',
+    badgeClass: 'bg-purple-50 text-purple-800 border border-purple-200',
+    barClass: 'bg-[#A855F7]',
   },
 };

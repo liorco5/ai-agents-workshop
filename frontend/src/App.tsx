@@ -3,12 +3,14 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { Footer } from './components/layout/Footer';
 import { Navbar } from './components/layout/Navbar';
 import { AuthProvider } from './context/AuthContext';
+import { AdminDashboardPage } from './pages/AdminDashboardPage';
+import { AuthPage } from './pages/AuthPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { HomePage } from './pages/HomePage';
 import { LandingPage } from './pages/LandingPage';
-import { LoginPage } from './pages/LoginPage';
-import { RegisterPage } from './pages/RegisterPage';
+import { StudentPortalPage } from './pages/StudentPortalPage';
 import { SubmitDemandPage } from './pages/SubmitDemandPage';
+import { UnionCmsPage } from './pages/UnionCmsPage';
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -20,7 +22,7 @@ function ScrollToTop() {
 
 function AppShell({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-screen flex-col bg-[#F6F8FB]">
+    <div className="flex min-h-screen flex-col bg-[#F8F6F3] text-[#0F0F17]">
       <Navbar />
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-7 sm:px-6 sm:py-9 lg:px-8">
         {children}
@@ -37,6 +39,11 @@ export function App() {
         <ScrollToTop />
         <Routes>
           <Route path="/" element={<LandingPage />} />
+          <Route path="/login" element={<AuthPage initialMode="login" />} />
+          <Route path="/register" element={<AuthPage initialMode="register" />} />
+          <Route path="/portal" element={<StudentPortalPage />} />
+          <Route path="/union" element={<UnionCmsPage />} />
+          <Route path="/admin" element={<AdminDashboardPage />} />
           <Route
             path="/campaigns"
             element={
@@ -58,22 +65,6 @@ export function App() {
             element={
               <AppShell>
                 <DashboardPage />
-              </AppShell>
-            }
-          />
-          <Route
-            path="/login"
-            element={
-              <AppShell>
-                <LoginPage />
-              </AppShell>
-            }
-          />
-          <Route
-            path="/register"
-            element={
-              <AppShell>
-                <RegisterPage />
               </AppShell>
             }
           />

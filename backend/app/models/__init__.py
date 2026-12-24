@@ -1,5 +1,22 @@
+from app.models.announcement import Announcement
+from app.models.benefit import Benefit, VoucherRedemption, VoucherStatus
 from app.models.campaign import Campaign, CampaignStatus
+from app.models.campus import Campus
 from app.models.demand_request import DemandRequest
-from app.models.student import Student
+from app.models.event import Event
+from app.models.student import Student, User, UserRole
 
-__all__ = ["Student", "Campaign", "CampaignStatus", "DemandRequest"]
+__all__ = [
+    "Campus",
+    "Student",
+    "User",
+    "UserRole",
+    "Campaign",
+    "CampaignStatus",
+    "DemandRequest",
+    "Announcement",
+    "Event",
+    "Benefit",
+    "VoucherRedemption",
+    "VoucherStatus",
+]

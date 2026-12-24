@@ -107,7 +107,7 @@ export function CampaignCard({
                 type="button"
                 disabled={isBusy}
                 onClick={() => onQuickJoin(campaign)}
-                className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#1D4ED8] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+                className="sp-btn-primary flex flex-1 items-center justify-center gap-2 px-4 py-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
               >
                 {isBusy ? (
                   <>

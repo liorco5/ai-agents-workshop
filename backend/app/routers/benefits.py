@@ -1,0 +1,235 @@
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session, joinedload
+
+from app.core.database import get_db
+from app.models.benefit import Benefit
+from app.models.campus import Campus
+from app.models.student import Student, UserRole
+from app.routers.deps import get_current_student, require_union_or_admin
+from app.schemas.benefit import (
+    BenefitCreate,
+    BenefitResponse,
+    BenefitUpdate,
+    VoucherRedemptionResponse,
+    VoucherVerifyRequest,
+    VoucherVerifyResponse,
+)
+from app.services import voucher_service
+
+benefits_router = APIRouter(prefix="/benefits", tags=["Benefits"])
+redemptions_router = APIRouter(prefix="/redemptions", tags=["Redemptions"])
+
+
+def _serialize_benefit(benefit: Benefit) -> BenefitResponse:
+    return BenefitResponse(
+        id=benefit.id,
+        title=benefit.title,
+        merchant_name=benefit.merchant_name,
+        discount_label=benefit.discount_label,
+        price=benefit.price,
+        original_price=benefit.original_price,
+        description=benefit.description,
+        image_url=benefit.image_url,
+        campus_id=benefit.campus_id,
+        campus_name=benefit.campus.name if benefit.campus else None,
+        is_active=benefit.is_active,
+        created_at=benefit.created_at,
+    )
+
+
+@benefits_router.get(
+    "",
+    response_model=list[BenefitResponse],
+    summary="List claimable student benefits (global + optional campus_id filter)",
+)
+def list_benefits(
+    campus_id: int | None = Query(default=None),
+    include_inactive: bool = Query(default=False),
+    db: Session = Depends(get_db),
+) -> list[BenefitResponse]:
+    stmt = (
+        select(Benefit)
+        .options(joinedload(Benefit.campus))
+        .order_by(Benefit.created_at.desc(), Benefit.id.desc())
+    )
+    if not include_inactive:
+        stmt = stmt.where(Benefit.is_active.is_(True))
+    if campus_id is not None:
+        stmt = stmt.where(
+            or_(Benefit.campus_id.is_(None), Benefit.campus_id == campus_id)
+        )
+
+    rows = db.scalars(stmt).unique().all()
+    return [_serialize_benefit(row) for row in rows]
+
+
+@benefits_router.post(
+    "",
+    response_model=BenefitResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a new benefit (union_manager: own campus; super_admin: global or any campus)",
+)
+def create_benefit(
+    payload: BenefitCreate,
+    db: Session = Depends(get_db),
+    current_user: Student = Depends(require_union_or_admin),
+) -> BenefitResponse:
+    is_super_admin = current_user.role == UserRole.SUPER_ADMIN.value
+
+    if is_super_admin:
+        target_campus_id = payload.campus_id
+    else:
+        if current_user.campus_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="יש לשייך קמפוס למנהל האגודה לפני יצירת הטבה",
+            )
+        target_campus_id = current_user.campus_id
+
+    if target_campus_id is not None and db.get(Campus, target_campus_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="הקמפוס המבוקש לא נמצא",
+        )
+
+    benefit = Benefit(
+        title=payload.title.strip(),
+        merchant_name=payload.merchant_name.strip(),
+        discount_label=payload.discount_label.strip(),
+        price=payload.price,
+        original_price=payload.original_price,
+        description=payload.description.strip(),
+        image_url=payload.image_url.strip()
+        if payload.image_url and payload.image_url.strip()
+        else None,
+        campus_id=target_campus_id,
+        is_active=payload.is_active,
+    )
+    db.add(benefit)
+    db.commit()
+
+    loaded = db.scalar(
+        select(Benefit)
+        .options(joinedload(Benefit.campus))
+        .where(Benefit.id == benefit.id)
+    )
+    assert loaded is not None
+    return _serialize_benefit(loaded)
+
+
+@benefits_router.patch(
+    "/{benefit_id}",
+    response_model=BenefitResponse,
+    summary="Update a benefit (union_manager for own campus, or super_admin)",
+)
+def update_benefit(
+    benefit_id: int,
+    payload: BenefitUpdate,
+    db: Session = Depends(get_db),
+    current_user: Student = Depends(require_union_or_admin),
+) -> BenefitResponse:
+    benefit = db.scalar(
+        select(Benefit)
+        .options(joinedload(Benefit.campus))
+        .where(Benefit.id == benefit_id)
+    )
+    if benefit is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="ההטבה המבוקשת לא נמצאה",
+        )
+
+    is_super_admin = current_user.role == UserRole.SUPER_ADMIN.value
+    if not is_super_admin and benefit.campus_id != current_user.campus_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="אין הרשאה לערוך הטבה שאינה שייכת לקמפוס שלך",
+        )
+
+    updates = payload.model_dump(exclude_unset=True)
+    for field in ("title", "merchant_name", "discount_label", "description"):
+        if field in updates and updates[field] is not None:
+            setattr(benefit, field, updates[field].strip())
+    for field in ("price", "original_price", "is_active"):
+        if field in updates and updates[field] is not None:
+            setattr(benefit, field, updates[field])
+    if "image_url" in updates:
+        val = updates["image_url"]
+        benefit.image_url = val.strip() if val and val.strip() else None
+    if "campus_id" in updates and is_super_admin:
+        benefit.campus_id = updates["campus_id"]
+
+    db.add(benefit)
+    db.commit()
+    db.refresh(benefit)
+    return _serialize_benefit(benefit)
+
+
+@benefits_router.delete(
+    "/{benefit_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a benefit (union_manager for own campus, or super_admin)",
+)
+def delete_benefit(
+    benefit_id: int,
+    db: Session = Depends(get_db),
+    current_user: Student = Depends(require_union_or_admin),
+) -> None:
+    benefit = db.get(Benefit, benefit_id)
+    if benefit is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="ההטבה המבוקשת לא נמצאה",
+        )
+
+    if (
+        current_user.role != UserRole.SUPER_ADMIN.value
+        and benefit.campus_id != current_user.campus_id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="אין הרשאה למחוק הטבה שאינה שייכת לקמפוס שלך",
+        )
+
+    db.delete(benefit)
+    db.commit()
+
+
+@benefits_router.post(
+    "/{benefit_id}/claim",
+    response_model=VoucherRedemptionResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Claim a student benefit and generate a digital voucher with QR token & order code",
+)
+def claim_benefit(
+    benefit_id: int,
+    db: Session = Depends(get_db),
+    current_user: Student = Depends(get_current_student),
+) -> VoucherRedemptionResponse:
+    return voucher_service.claim_benefit(db, current_user, benefit_id)
+
+
+@redemptions_router.get(
+    "/my",
+    response_model=list[VoucherRedemptionResponse],
+    summary="List all digital vouchers/orders claimed by the authenticated student",
+)
+def get_my_redemptions(
+    db: Session = Depends(get_db),
+    current_user: Student = Depends(get_current_student),
+) -> list[VoucherRedemptionResponse]:
+    return voucher_service.list_user_redemptions(db, current_user)
+
+
+@redemptions_router.post(
+    "/verify",
+    response_model=VoucherVerifyResponse,
+    summary="Verify and optionally redeem a student voucher by order_code or qr_token (POS/merchant-ready)",
+)
+def verify_redemption(
+    payload: VoucherVerifyRequest,
+    db: Session = Depends(get_db),
+    _staff: Student = Depends(require_union_or_admin),
+) -> VoucherVerifyResponse:
+    return voucher_service.verify_and_redeem_voucher(db, payload)
