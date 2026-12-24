@@ -100,7 +100,7 @@ export function TrustAndFaqSection() {
       {/* FAQ Accordion */}
       <section
         id="faq"
-        className="scroll-mt-20 border-b-2 border-[#111111] bg-[#FBF9F5] py-16 sm:py-24"
+        className="scroll-mt-24 border-b-2 border-[#111111] bg-[#FBF9F5] py-16 sm:py-24"
       >
         <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
           <Reveal>

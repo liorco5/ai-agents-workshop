@@ -396,9 +396,9 @@ export function LiveCampaignsSection() {
               רוצים שהקול שלכם ייספר?
             </h3>
             <p className="mt-2 text-sm leading-relaxed text-[#111111]/80">
-              כדי להצטרף ל<strong>{signupPromptCampaign.title}</strong> ולקבל
-              עדכון כשההצעה הקבוצתית מוכנה, פתחו חשבון סטודנט בחינם תוך 20 שניות.
-              <strong> ללא כרטיס אשראי וללא התחייבות לרכישה.</strong>
+              כדי להצטרף לקמפיין <strong>{signupPromptCampaign.title}</strong>{' '}
+              ולקבל עדכון כשההצעה הקבוצתית מוכנה, פתחו חשבון סטודנט בחינם תוך 20
+              שניות. <strong>ללא כרטיס אשראי וללא התחייבות לרכישה.</strong>
             </p>
 
             <div className="mt-6 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
