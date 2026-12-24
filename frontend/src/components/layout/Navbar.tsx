@@ -55,7 +55,7 @@ export function Navbar() {
 
         {/* Desktop navigation */}
         <nav className="hidden items-center gap-1 md:flex" aria-label="ניווט ראשי">
-          <NavLink id="nav-campaigns-link" to="/" end className={navLinkClass}>
+          <NavLink id="nav-campaigns-link" to="/campaigns" className={navLinkClass}>
             <Users className="h-4 w-4" />
             <span>קמפיינים פעילים</span>
           </NavLink>
@@ -136,8 +136,7 @@ export function Navbar() {
         <div className="border-t border-slate-200 bg-white px-4 pb-5 pt-3 md:hidden">
           <div className="flex flex-col gap-1.5">
             <NavLink
-              to="/"
-              end
+              to="/campaigns"
               className={navLinkClass}
               onClick={() => setMobileOpen(false)}
             >

@@ -78,7 +78,7 @@ export function HomePage() {
     if (!isAuthenticated) {
       navigate('/login', {
         state: {
-          from: '/',
+          from: '/campaigns',
           message: 'יש להתחבר לחשבון הסטודנט כדי להביע עניין ולהצטרף לקמפיין',
         },
       });

@@ -221,7 +221,7 @@ export function DashboardPage() {
             </p>
             <div className="mt-5 flex flex-wrap justify-center gap-3">
               <Link
-                to="/"
+                to="/campaigns"
                 className="rounded-xl bg-[#1D4ED8] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1E40AF]"
               >
                 לצפייה בקמפיינים פעילים

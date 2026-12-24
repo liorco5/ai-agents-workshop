@@ -101,7 +101,7 @@ export function SubmitDemandPage() {
     <div className="mx-auto max-w-2xl space-y-6">
       <div className="flex items-center justify-between">
         <Link
-          to="/"
+          to="/campaigns"
           className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900"
         >
           <ArrowRight className="h-4 w-4" />
