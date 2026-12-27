@@ -40,9 +40,10 @@ const SECTION_LABELS: Record<LandingSectionKey, string> = {
   hero: 'בנד 1 — Hero ראשי',
   marquee: 'בנד 2 — סרט כותרות נע (Marquee)',
   how_it_works: 'בנד 3 — איך זה עובד (גלילה דביקה)',
-  live_pulse: 'בנד 4 — מה קורה בקמפוס (כהה)',
+  live_pulse: 'בנד 4 — מה קורה בפלטפורמה (כהה)',
   campus_hub: 'בנד 5 — יכולות הקמפוס (לבנדר)',
-  faq: 'בנד 6 — שאלות נפוצות וקריאה לפעולה',
+  active_campuses: 'בנד 6 — הקמפוסים הפעילים בפלטפורמה',
+  faq: 'בנד 7 — שאלות נפוצות וקריאה לפעולה',
 };
 
 const COLOR_PRESETS: Array<{
@@ -111,6 +112,7 @@ export function SiteCmsEditor({ campaigns, benefits }: SiteCmsEditorProps) {
   const [previewMode, setPreviewMode] = useState<'desktop' | 'mobile'>(
     'desktop',
   );
+  const [mobilePane, setMobilePane] = useState<'editor' | 'preview'>('editor');
   const [isSaving, setIsSaving] = useState(false);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
 
@@ -282,11 +284,11 @@ export function SiteCmsEditor({ campaigns, benefits }: SiteCmsEditorProps) {
         </div>
       </div>
 
-      {/* Sub-Tabs */}
+      {/* Horizontally Scrollable Sub-Tabs on Mobile */}
       <div
         role="tablist"
         aria-label="אזורי עריכת אתר"
-        className="flex flex-wrap gap-2"
+        className="flex flex-nowrap gap-2 overflow-x-auto pb-1 no-scrollbar sm:flex-wrap"
       >
         {subTabs.map((tab) => {
           const active = subTab === tab.id;
@@ -298,7 +300,7 @@ export function SiteCmsEditor({ campaigns, benefits }: SiteCmsEditorProps) {
               aria-selected={active}
               type="button"
               onClick={() => setSubTab(tab.id)}
-              className={`inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-xs font-extrabold transition-colors ${
+              className={`inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-full px-4 py-2 text-xs font-extrabold transition-colors ${
                 active
                   ? 'bg-[#13111C] text-[#C8FF00]'
                   : 'border border-[#EAE6DF] bg-white text-[#525266] hover:border-[#13111C] hover:text-[#0F0F17]'
@@ -311,10 +313,44 @@ export function SiteCmsEditor({ campaigns, benefits }: SiteCmsEditorProps) {
         })}
       </div>
 
+      {/* Mobile/Tablet Segmented Mode Switcher (< xl) */}
+      <div
+        role="group"
+        aria-label="מעבר בין עריכה לתצוגה מקדימה"
+        className="grid grid-cols-2 rounded-full border border-[#EAE6DF] bg-white p-1 xl:hidden"
+      >
+        <button
+          type="button"
+          onClick={() => setMobilePane('editor')}
+          className={`min-h-[44px] rounded-full px-4 py-2 text-xs font-extrabold transition-colors cursor-pointer ${
+            mobilePane === 'editor'
+              ? 'bg-[#13111C] text-[#C8FF00]'
+              : 'text-[#525266]'
+          }`}
+        >
+          עריכת תוכן ועיצוב
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobilePane('preview')}
+          className={`min-h-[44px] rounded-full px-4 py-2 text-xs font-extrabold transition-colors cursor-pointer ${
+            mobilePane === 'preview'
+              ? 'bg-[#13111C] text-[#C8FF00]'
+              : 'text-[#525266]'
+          }`}
+        >
+          תצוגה מקדימה
+        </button>
+      </div>
+
       {/* Split Editor + Live Side-by-Side Preview */}
       <div className="grid gap-6 xl:grid-cols-12">
         {/* Editor Form Column */}
-        <div className="space-y-6 xl:col-span-6">
+        <div
+          className={`space-y-6 xl:col-span-6 ${
+            mobilePane === 'preview' ? 'hidden xl:block' : 'block'
+          }`}
+        >
           {/* 1. THEME & DESIGN TOKENS */}
           {subTab === 'theme' && (
             <div className="space-y-6">
@@ -405,6 +441,7 @@ export function SiteCmsEditor({ campaigns, benefits }: SiteCmsEditorProps) {
                         />
                         <input
                           dir="ltr"
+                          aria-label={`קוד HEX — ${label}`}
                           value={draft.theme[field]}
                           onChange={(e) =>
                             updateTheme({ [field]: e.target.value })
@@ -522,7 +559,12 @@ export function SiteCmsEditor({ campaigns, benefits }: SiteCmsEditorProps) {
                           </button>
                           <button
                             type="button"
-                            aria-label={visible ? 'הסתר מקטע' : 'הצג מקטע'}
+                            aria-pressed={visible}
+                            aria-label={
+                              visible
+                                ? `מוצג — הסתר ${SECTION_LABELS[secKey]}`
+                                : `מוסתר — הצג ${SECTION_LABELS[secKey]}`
+                            }
                             onClick={() =>
                               updateTheme({
                                 section_visibility: {
@@ -1570,7 +1612,11 @@ export function SiteCmsEditor({ campaigns, benefits }: SiteCmsEditorProps) {
         </div>
 
         {/* Live Side-by-Side Preview Column */}
-        <div className="xl:col-span-6">
+        <div
+          className={`xl:col-span-6 ${
+            mobilePane === 'editor' ? 'hidden xl:block' : 'block'
+          }`}
+        >
           <div className="sp-card sticky top-24 overflow-hidden">
             <div className="flex items-center justify-between gap-3 border-b border-[#EAE6DF] bg-[#13111C] px-4 py-3 text-white">
               <div className="flex items-center gap-2">

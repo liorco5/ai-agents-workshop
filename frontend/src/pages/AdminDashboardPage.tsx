@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Ban,
   BarChart3,
@@ -9,11 +9,13 @@ import {
   ClipboardList,
   Copy,
   Download,
+  Eye,
   Gift,
   Home,
   KeyRound,
   Palette,
   PauseCircle,
+  Pencil,
   PlayCircle,
   Plus,
   QrCode,
@@ -30,6 +32,7 @@ import { listCampaigns } from '../api/campaigns';
 import {
   adminDeleteCampaign,
   adminUpdateCampaign,
+  bulkDeleteUsers,
   createBenefit,
   createCampus,
   deleteBenefit,
@@ -129,10 +132,13 @@ export function AdminDashboardPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
-  // Filters
+  // Filters & Bulk Selection
   const [userSearch, setUserSearch] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState<UserRole | ''>('');
   const [userCampusFilter, setUserCampusFilter] = useState<number | ''>('');
+  const [selectedUserIds, setSelectedUserIds] = useState<number[]>([]);
+  const selectAllRef = useRef<HTMLInputElement | null>(null);
+  const mobileSelectAllRef = useRef<HTMLInputElement | null>(null);
 
   const [voucherSearch, setVoucherSearch] = useState('');
   const [voucherStatusFilter, setVoucherStatusFilter] = useState<VoucherStatus | ''>('');
@@ -386,6 +392,69 @@ export function AdminDashboardPage() {
     return true;
   });
 
+  const selectableFilteredUsers = filteredUsers.filter((u) => u.id !== student.id);
+  const selectableIdSet = new Set(selectableFilteredUsers.map((u) => u.id));
+  const selectedVisibleIds = selectedUserIds.filter((id) => selectableIdSet.has(id));
+  const allVisibleSelected =
+    selectableFilteredUsers.length > 0 &&
+    selectedVisibleIds.length === selectableFilteredUsers.length;
+  const someVisibleSelected =
+    selectedVisibleIds.length > 0 && !allVisibleSelected;
+
+  const setSelectAllInputRef = (node: HTMLInputElement | null) => {
+    selectAllRef.current = node;
+    if (node) node.indeterminate = someVisibleSelected;
+  };
+  const setMobileSelectAllInputRef = (node: HTMLInputElement | null) => {
+    mobileSelectAllRef.current = node;
+    if (node) node.indeterminate = someVisibleSelected;
+  };
+
+  const toggleSelectUser = (userId: number) => {
+    if (userId === student.id) return;
+    setSelectedUserIds((prev) =>
+      prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId],
+    );
+  };
+
+  const toggleSelectAllVisible = () => {
+    if (allVisibleSelected) {
+      setSelectedUserIds([]);
+    } else {
+      setSelectedUserIds(selectableFilteredUsers.map((u) => u.id));
+    }
+  };
+
+  const openBulkDeleteModal = () => {
+    if (selectedVisibleIds.length === 0) return;
+    const selectedRows = users.filter((u) => selectedVisibleIds.includes(u.id));
+    const sampleEmails = selectedRows
+      .slice(0, 5)
+      .map((u) => `• ${u.email}`)
+      .join('\n');
+    const extraCount = selectedRows.length - Math.min(selectedRows.length, 5);
+    const summaryText =
+      `האם למחוק לצמיתות ${selectedVisibleIds.length} משתמשים נבחרים?\n` +
+      `פעולה זו תסיר את החשבונות, בקשות הביקוש ושוברי ה-QR המשויכים אליהם ואינה ניתנת לביטול.\n\n` +
+      sampleEmails +
+      (extraCount > 0 ? `\n...ועוד ${extraCount} משתמשים נוספים` : '');
+
+    setConfirmModal({
+      title: `מחיקת ${selectedVisibleIds.length} משתמשים לצמיתות`,
+      description: summaryText,
+      confirmLabel: `מחק ${selectedVisibleIds.length} משתמשים`,
+      tone: 'danger',
+      onConfirm: async () => {
+        const res = await bulkDeleteUsers(selectedVisibleIds);
+        const deletedSet = new Set(res.deleted_ids);
+        setUsers((prev) => prev.filter((x) => !deletedSet.has(x.id)));
+        setSelectedUserIds([]);
+        await reloadCoreData();
+        toast.success(`נמחקו ${res.deleted_count} משתמשים לצמיתות`);
+      },
+    });
+  };
+
   const filteredVouchers = redemptions.filter((v) => {
     if (voucherStatusFilter && v.status !== voucherStatusFilter) return false;
     if (voucherSearch.trim()) {
@@ -630,7 +699,49 @@ export function AdminDashboardPage() {
                       פילוח פעילות לפי מוסד אקדמי
                     </h2>
                   </div>
-                  <div className="overflow-x-auto">
+                  {/* Mobile Editorial Cards */}
+                  <div className="divide-y divide-[#EAE6DF] md:hidden">
+                    {overview.campus_breakdown.map((row) => (
+                      <article key={row.campus_id} className="space-y-2.5 p-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex min-w-0 items-center gap-2 font-extrabold text-[#0F0F17]">
+                            <span
+                              aria-hidden="true"
+                              className="h-3 w-3 shrink-0 rounded-full"
+                              style={{ backgroundColor: row.primary_color }}
+                            />
+                            <span className="truncate text-sm">{row.campus_name}</span>
+                          </span>
+                          {row.is_active ? (
+                            <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-extrabold text-[#047857]">
+                              פעיל
+                            </span>
+                          ) : (
+                            <span className="shrink-0 rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-extrabold text-[#B91C1C]">
+                              מושעה
+                            </span>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 rounded-2xl bg-[#F8F6F3] p-2.5 text-center text-xs">
+                          <div>
+                            <p className="text-[11px] font-bold text-[#525266]">סטודנטים</p>
+                            <p className="mt-0.5 font-black text-[#0F0F17] tabular-nums">{row.student_count}</p>
+                          </div>
+                          <div>
+                            <p className="text-[11px] font-bold text-[#525266]">שוברים</p>
+                            <p className="mt-0.5 font-black text-[#0F0F17] tabular-nums">{row.voucher_count}</p>
+                          </div>
+                          <div>
+                            <p className="text-[11px] font-bold text-[#525266]">מומשו</p>
+                            <p className="mt-0.5 font-black text-[#5B2EE6] tabular-nums">{row.redeemed_count}</p>
+                          </div>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+
+                  {/* Desktop Table */}
+                  <div className="hidden overflow-x-auto md:block" tabIndex={0}>
                     <table className="w-full text-right text-sm">
                       <thead className="bg-[#F8F6F3] text-xs font-extrabold text-[#525266]">
                         <tr>
@@ -648,6 +759,7 @@ export function AdminDashboardPage() {
                             <td className="px-5 py-3.5 font-bold text-[#0F0F17]">
                               <span className="inline-flex items-center gap-2">
                                 <span
+                                  aria-hidden="true"
                                   className="h-3 w-3 rounded-full"
                                   style={{ backgroundColor: row.primary_color }}
                                 />
@@ -663,7 +775,7 @@ export function AdminDashboardPage() {
                                   פעיל
                                 </span>
                               ) : (
-                                <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-extrabold text-[#DC2626]">
+                                <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-extrabold text-[#B91C1C]">
                                   מושעה
                                 </span>
                               )}
@@ -709,20 +821,26 @@ export function AdminDashboardPage() {
                     placeholder="slug / code (e.g. technion) *"
                     className="sp-input text-left font-mono"
                   />
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
-                      <label className="mb-1 block text-xs font-bold text-slate-600">
+                      <label
+                        htmlFor="admin-new-campus-primary-hex"
+                        className="mb-1 block text-xs font-bold text-[#525266]"
+                      >
                         צבע ראשי
                       </label>
                       <div className="flex items-center gap-2">
                         <input
                           type="color"
+                          aria-label="בחירת צבע ראשי למוסד"
                           value={newPrimary}
                           onChange={(e) => setNewPrimary(e.target.value)}
-                          className="h-10 w-11 cursor-pointer rounded-xl border border-[#EAE6DF]"
+                          className="h-11 w-11 shrink-0 cursor-pointer rounded-xl border border-[#EAE6DF]"
                         />
                         <input
+                          id="admin-new-campus-primary-hex"
                           dir="ltr"
+                          aria-label="קוד צבע ראשי (HEX)"
                           value={newPrimary}
                           onChange={(e) => setNewPrimary(e.target.value)}
                           className="sp-input text-left font-mono text-xs"
@@ -730,18 +848,24 @@ export function AdminDashboardPage() {
                       </div>
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-bold text-slate-600">
+                      <label
+                        htmlFor="admin-new-campus-secondary-hex"
+                        className="mb-1 block text-xs font-bold text-[#525266]"
+                      >
                         צבע משני
                       </label>
                       <div className="flex items-center gap-2">
                         <input
                           type="color"
+                          aria-label="בחירת צבע משני למוסד"
                           value={newSecondary}
                           onChange={(e) => setNewSecondary(e.target.value)}
-                          className="h-10 w-11 cursor-pointer rounded-xl border border-[#EAE6DF]"
+                          className="h-11 w-11 shrink-0 cursor-pointer rounded-xl border border-[#EAE6DF]"
                         />
                         <input
+                          id="admin-new-campus-secondary-hex"
                           dir="ltr"
+                          aria-label="קוד צבע משני (HEX)"
                           value={newSecondary}
                           onChange={(e) => setNewSecondary(e.target.value)}
                           className="sp-input text-left font-mono text-xs"
@@ -791,38 +915,138 @@ export function AdminDashboardPage() {
                       banner_title: c.banner_title,
                     };
                     return (
-                      <div key={c.id} className="sp-card space-y-3.5 p-5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5">
-                            <span
-                              className="h-8 w-8 rounded-xl shadow-xs"
-                              style={{
-                                background: `linear-gradient(135deg, ${draft.primary_color}, ${draft.secondary_color})`,
-                              }}
-                            />
-                            <div>
-                              <h3 className="text-base font-extrabold text-[#0F0F17]">
-                                {c.name}
-                              </h3>
-                              <span className="text-xs font-mono text-slate-400">
-                                {c.code}
-                              </span>
+                      <div key={c.id} className="sp-card overflow-hidden">
+                        {/* Campus Brand Color Accent Strip */}
+                        <div
+                          className="h-2 w-full"
+                          style={{
+                            background: `linear-gradient(90deg, ${draft.primary_color}, ${draft.secondary_color})`,
+                          }}
+                        />
+                        <div className="space-y-4 p-4 sm:p-5">
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <span
+                                className="h-9 w-9 shrink-0 rounded-xl shadow-xs"
+                                style={{
+                                  background: `linear-gradient(135deg, ${draft.primary_color}, ${draft.secondary_color})`,
+                                }}
+                              />
+                              <div className="min-w-0">
+                                <h3 className="truncate text-base font-extrabold text-[#0F0F17]">
+                                  {c.name}
+                                </h3>
+                                <span dir="ltr" className="text-xs font-mono text-[#525266]">
+                                  {c.code}
+                                </span>
+                              </div>
+                              {c.is_active ? (
+                                <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-extrabold text-[#047857]">
+                                  פעיל
+                                </span>
+                              ) : (
+                                <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-extrabold text-[#B91C1C]">
+                                  מושעה
+                                </span>
+                              )}
                             </div>
-                            {!c.is_active && (
-                              <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-extrabold text-[#EF4444]">
-                                מושעה
-                              </span>
-                            )}
+
+                            {/* Super Admin Direct Campus Inspection & Editing */}
+                            <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
+                              <Link
+                                id={`admin-view-campus-${c.id}`}
+                                to={`/portal?campus_id=${c.id}`}
+                                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-[#DDD6FE] bg-[#EDE7FF] px-3.5 py-2 text-xs font-extrabold text-[#5B2EE6] transition-colors hover:bg-[#6C3DFF] hover:text-white"
+                              >
+                                <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                <span>צפה כסטודנט</span>
+                              </Link>
+                              <Link
+                                id={`admin-manage-campus-${c.id}`}
+                                to={`/union?campus_id=${c.id}`}
+                                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-[#13111C] px-3.5 py-2 text-xs font-extrabold text-white transition-colors hover:bg-[#231F36]"
+                              >
+                                <Pencil className="h-3.5 w-3.5 shrink-0 text-[#C8FF00]" aria-hidden="true" />
+                                <span>נהל וערוך קמפוס</span>
+                              </Link>
+                            </div>
                           </div>
 
-                          <div className="flex items-center gap-1.5">
+                          <div className="grid gap-3 sm:grid-cols-3">
+                            <input
+                              aria-label={`כותרת באנר עבור ${c.name}`}
+                              value={draft.banner_title}
+                              onChange={(e) =>
+                                setCampusDrafts((prev) => ({
+                                  ...prev,
+                                  [c.id]: { ...draft, banner_title: e.target.value },
+                                }))
+                              }
+                              placeholder="כותרת באנר"
+                              className="sp-input py-1.5 text-xs"
+                            />
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="color"
+                                aria-label={`צבע ראשי עבור ${c.name}`}
+                                value={draft.primary_color}
+                                onChange={(e) =>
+                                  setCampusDrafts((prev) => ({
+                                    ...prev,
+                                    [c.id]: { ...draft, primary_color: e.target.value },
+                                  }))
+                                }
+                                className="h-11 w-11 shrink-0 cursor-pointer rounded-lg border border-[#EAE6DF]"
+                              />
+                              <input
+                                dir="ltr"
+                                aria-label={`קוד צבע ראשי עבור ${c.name}`}
+                                value={draft.primary_color}
+                                onChange={(e) =>
+                                  setCampusDrafts((prev) => ({
+                                    ...prev,
+                                    [c.id]: { ...draft, primary_color: e.target.value },
+                                  }))
+                                }
+                                className="sp-input py-1.5 text-left font-mono text-xs"
+                              />
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="color"
+                                aria-label={`צבע משני עבור ${c.name}`}
+                                value={draft.secondary_color}
+                                onChange={(e) =>
+                                  setCampusDrafts((prev) => ({
+                                    ...prev,
+                                    [c.id]: { ...draft, secondary_color: e.target.value },
+                                  }))
+                                }
+                                className="h-11 w-11 shrink-0 cursor-pointer rounded-lg border border-[#EAE6DF]"
+                              />
+                              <input
+                                dir="ltr"
+                                aria-label={`קוד צבע משני עבור ${c.name}`}
+                                value={draft.secondary_color}
+                                onChange={(e) =>
+                                  setCampusDrafts((prev) => ({
+                                    ...prev,
+                                    [c.id]: { ...draft, secondary_color: e.target.value },
+                                  }))
+                                }
+                                className="sp-input py-1.5 text-left font-mono text-xs"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#EAE6DF] pt-3">
                             <button
                               type="button"
                               disabled={isSaving}
                               onClick={() => void handleSaveCampus(c.id)}
-                              className="sp-btn-primary inline-flex items-center gap-1 px-3 py-1.5 text-xs cursor-pointer"
+                              className="sp-btn-primary inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 px-4 py-2 text-xs sm:flex-initial cursor-pointer"
                             >
-                              <Save className="h-3.5 w-3.5" />
+                              <Save className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>שמור</span>
                             </button>
                             <button
@@ -846,16 +1070,16 @@ export function AdminDashboardPage() {
                                   },
                                 })
                               }
-                              className="sp-btn-secondary inline-flex items-center gap-1 px-3 py-1.5 text-xs cursor-pointer"
+                              className="sp-btn-secondary inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 px-4 py-2 text-xs sm:flex-initial cursor-pointer"
                             >
                               {c.is_active ? (
                                 <>
-                                  <PauseCircle className="h-3.5 w-3.5 text-[#F59E0B]" />
+                                  <PauseCircle className="h-3.5 w-3.5 text-[#D97706]" aria-hidden="true" />
                                   <span>השעה</span>
                                 </>
                               ) : (
                                 <>
-                                  <PlayCircle className="h-3.5 w-3.5 text-[#10B981]" />
+                                  <PlayCircle className="h-3.5 w-3.5 text-[#047857]" aria-hidden="true" />
                                   <span>הפעל</span>
                                 </>
                               )}
@@ -863,6 +1087,7 @@ export function AdminDashboardPage() {
                             <button
                               id={`admin-delete-campus-${c.id}`}
                               type="button"
+                              aria-label={`מחק את ${c.name}`}
                               onClick={() =>
                                 setConfirmModal({
                                   title: 'מחיקה בטוחה של מוסד אקדמי',
@@ -879,72 +1104,10 @@ export function AdminDashboardPage() {
                                   },
                                 })
                               }
-                              className="rounded-xl border border-red-200 bg-red-50 p-2 text-[#EF4444] hover:bg-red-100 cursor-pointer"
+                              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-red-200 bg-red-50 px-3 text-[#B91C1C] hover:bg-red-100 cursor-pointer"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              <Trash2 className="h-4 w-4" aria-hidden="true" />
                             </button>
-                          </div>
-                        </div>
-
-                        <div className="grid gap-3 sm:grid-cols-3">
-                          <input
-                            value={draft.banner_title}
-                            onChange={(e) =>
-                              setCampusDrafts((prev) => ({
-                                ...prev,
-                                [c.id]: { ...draft, banner_title: e.target.value },
-                              }))
-                            }
-                            placeholder="כותרת באנר"
-                            className="sp-input py-1.5 text-xs"
-                          />
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              type="color"
-                              value={draft.primary_color}
-                              onChange={(e) =>
-                                setCampusDrafts((prev) => ({
-                                  ...prev,
-                                  [c.id]: { ...draft, primary_color: e.target.value },
-                                }))
-                              }
-                              className="h-9 w-9 cursor-pointer rounded-lg border border-[#EAE6DF]"
-                            />
-                            <input
-                              dir="ltr"
-                              value={draft.primary_color}
-                              onChange={(e) =>
-                                setCampusDrafts((prev) => ({
-                                  ...prev,
-                                  [c.id]: { ...draft, primary_color: e.target.value },
-                                }))
-                              }
-                              className="sp-input py-1.5 text-left font-mono text-xs"
-                            />
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              type="color"
-                              value={draft.secondary_color}
-                              onChange={(e) =>
-                                setCampusDrafts((prev) => ({
-                                  ...prev,
-                                  [c.id]: { ...draft, secondary_color: e.target.value },
-                                }))
-                              }
-                              className="h-9 w-9 cursor-pointer rounded-lg border border-[#EAE6DF]"
-                            />
-                            <input
-                              dir="ltr"
-                              value={draft.secondary_color}
-                              onChange={(e) =>
-                                setCampusDrafts((prev) => ({
-                                  ...prev,
-                                  [c.id]: { ...draft, secondary_color: e.target.value },
-                                }))
-                              }
-                              className="sp-input py-1.5 text-left font-mono text-xs"
-                            />
                           </div>
                         </div>
                       </div>
@@ -954,22 +1117,33 @@ export function AdminDashboardPage() {
               </div>
             )}
 
-            {/* USER & ROLE MANAGEMENT */}
+            {/* USER & ROLE MANAGEMENT (with Bulk Select & Delete + Mobile Editorial Cards) */}
             {activeTab === 'users' && (
-              <div className="space-y-4">
+              <div className="space-y-4 pb-24">
                 <div className="sp-card grid gap-3 p-4 md:grid-cols-12">
                   <div className="relative md:col-span-5">
-                    <Search className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <Search
+                      className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#525266]"
+                      aria-hidden="true"
+                    />
                     <input
+                      aria-label="חיפוש משתמשים לפי שם או אימייל"
                       value={userSearch}
-                      onChange={(e) => setUserSearch(e.target.value)}
+                      onChange={(e) => {
+                        setUserSearch(e.target.value);
+                        setSelectedUserIds([]);
+                      }}
                       placeholder="חיפוש לפי שם או אימייל..."
                       className="sp-input pr-10 text-xs"
                     />
                   </div>
                   <select
+                    aria-label="סינון לפי תפקיד"
                     value={userRoleFilter}
-                    onChange={(e) => setUserRoleFilter(e.target.value as UserRole | '')}
+                    onChange={(e) => {
+                      setUserRoleFilter(e.target.value as UserRole | '');
+                      setSelectedUserIds([]);
+                    }}
                     className="sp-input text-xs md:col-span-3"
                   >
                     <option value="">כל התפקידים</option>
@@ -978,10 +1152,12 @@ export function AdminDashboardPage() {
                     <option value="super_admin">מנהל מערכת (super_admin)</option>
                   </select>
                   <select
+                    aria-label="סינון לפי מוסד אקדמי"
                     value={userCampusFilter}
-                    onChange={(e) =>
-                      setUserCampusFilter(e.target.value ? Number(e.target.value) : '')
-                    }
+                    onChange={(e) => {
+                      setUserCampusFilter(e.target.value ? Number(e.target.value) : '');
+                      setSelectedUserIds([]);
+                    }}
                     className="sp-input text-xs md:col-span-4"
                   >
                     <option value="">כל המוסדות האקדמיים</option>
@@ -993,11 +1169,24 @@ export function AdminDashboardPage() {
                   </select>
                 </div>
 
-                <div className="sp-card overflow-hidden">
+                {/* Desktop Hairline Table (md+) */}
+                <div className="sp-card hidden overflow-hidden md:block">
                   <div className="overflow-x-auto">
                     <table className="w-full text-right text-sm">
-                      <thead className="bg-[#F8F6F3] text-xs font-extrabold text-slate-500">
+                      <thead className="bg-[#F8F6F3] text-xs font-extrabold text-[#525266]">
                         <tr>
+                          <th className="w-12 px-4 py-3.5">
+                            <input
+                              id="admin-users-select-all"
+                              ref={setSelectAllInputRef}
+                              type="checkbox"
+                              aria-label="בחר הכל"
+                              disabled={selectableFilteredUsers.length === 0}
+                              checked={allVisibleSelected}
+                              onChange={toggleSelectAllVisible}
+                              className="h-4 w-4 rounded accent-[#6C3DFF] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+                            />
+                          </th>
                           <th className="px-4 py-3.5">משתמש</th>
                           <th className="px-4 py-3.5">סטטוס</th>
                           <th className="px-4 py-3.5">מוסד אקדמי</th>
@@ -1008,33 +1197,57 @@ export function AdminDashboardPage() {
                       <tbody className="divide-y divide-[#EAE6DF]">
                         {filteredUsers.map((u) => {
                           const isSelf = u.id === student.id;
+                          const isSelected = selectedVisibleIds.includes(u.id);
                           const draft = roleDrafts[u.id] || {
                             role: u.role,
                             campus_id: u.campus_id,
                           };
                           return (
-                            <tr key={u.id} className="hover:bg-[#F8F6F3]/60">
+                            <tr
+                              key={u.id}
+                              className={
+                                isSelected
+                                  ? 'bg-[#EDE7FF]/45'
+                                  : 'hover:bg-[#F8F6F3]/60'
+                              }
+                            >
+                              <td className="px-4 py-3.5">
+                                <input
+                                  id={`admin-user-select-${u.id}`}
+                                  type="checkbox"
+                                  disabled={isSelf}
+                                  checked={isSelected}
+                                  onChange={() => toggleSelectUser(u.id)}
+                                  aria-label={
+                                    isSelf
+                                      ? 'לא ניתן לבחור את החשבון האישי שלך'
+                                      : `בחר את ${u.full_name} (${u.email})`
+                                  }
+                                  className="h-4 w-4 rounded accent-[#6C3DFF] cursor-pointer disabled:cursor-not-allowed disabled:opacity-35"
+                                />
+                              </td>
                               <td className="px-4 py-3.5">
                                 <p className="font-bold text-[#0F0F17]">
                                   {u.full_name} {isSelf && '(את/ה)'}
                                 </p>
-                                <p dir="ltr" className="text-right text-xs text-slate-500">
+                                <p dir="ltr" className="text-right text-xs text-[#525266]">
                                   {u.email}
                                 </p>
                               </td>
                               <td className="px-4 py-3.5">
                                 {u.is_active ? (
-                                  <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-extrabold text-[#10B981]">
+                                  <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-extrabold text-[#047857]">
                                     פעיל
                                   </span>
                                 ) : (
-                                  <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-extrabold text-[#EF4444]">
+                                  <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-extrabold text-[#B91C1C]">
                                     מושעה
                                   </span>
                                 )}
                               </td>
                               <td className="px-4 py-3.5">
                                 <select
+                                  aria-label={`מוסד אקדמי עבור ${u.email}`}
                                   value={draft.campus_id ?? ''}
                                   onChange={(e) =>
                                     setRoleDrafts((prev) => ({
@@ -1059,6 +1272,7 @@ export function AdminDashboardPage() {
                               </td>
                               <td className="px-4 py-3.5">
                                 <select
+                                  aria-label={`תפקיד עבור ${u.email}`}
                                   disabled={isSelf}
                                   value={draft.role}
                                   onChange={(e) =>
@@ -1119,58 +1333,68 @@ export function AdminDashboardPage() {
                                             },
                                           })
                                         }
-                                        className="rounded-xl border border-[#EAE6DF] bg-[#F8F6F3] p-1.5 text-slate-600 hover:text-[#F59E0B] cursor-pointer"
+                                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#EAE6DF] bg-[#F8F6F3] text-[#525266] hover:text-[#B45309] cursor-pointer"
                                         title={u.is_active ? 'השעה משתמש' : 'הפעל משתמש'}
+                                        aria-label={
+                                          u.is_active
+                                            ? `השעה את ${u.email}`
+                                            : `הפעל את ${u.email}`
+                                        }
                                       >
                                         {u.is_active ? (
-                                          <PauseCircle className="h-4 w-4" />
+                                          <PauseCircle className="h-4 w-4" aria-hidden="true" />
                                         ) : (
-                                          <PlayCircle className="h-4 w-4" />
+                                          <PlayCircle className="h-4 w-4" aria-hidden="true" />
                                         )}
                                       </button>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setConfirmModal({
-                                              title: 'איפוס סיסמה חד-פעמי',
-                                              description: `פעולה זו תחליף את הסיסמה של ${u.full_name} (${u.email}) בסיסמה זמנית חד-פעמית ותתועד ביומן הביקורת.`,
-                                              confirmLabel: 'צור סיסמה זמנית',
-                                              tone: 'warning',
-                                              onConfirm: async () => {
-                                                const resetRes = await resetUserPassword(u.id);
-                                                setPasswordResetModal(resetRes);
-                                                toast.success('נוצרה סיסמה זמנית חד-פעמית');
-                                              },
-                                            })
-                                          }
-                                          className="rounded-xl border border-[#DDD6FE] bg-[#EDE7FF]/70 p-1.5 text-[#5B2EE6] hover:bg-[#EDE7FF] cursor-pointer"
-                                          title="איפוס סיסמה חד-פעמי"
-                                          aria-label={`איפוס סיסמה חד-פעמי עבור ${u.email}`}
-                                        >
-                                          <KeyRound className="h-4 w-4" />
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setConfirmModal({
-                                              title: 'מחיקת משתמש לצמיתות',
-                                              description: `האם למחוק לצמיתות את ${u.full_name} (${u.email})?`,
-                                              confirmLabel: 'מחק משתמש',
-                                              tone: 'danger',
-                                              onConfirm: async () => {
-                                                await deleteUser(u.id);
-                                                setUsers((prev) =>
-                                                  prev.filter((x) => x.id !== u.id),
-                                                );
-                                                toast.success('המשתמש נמחק');
-                                              },
-                                            })
-                                          }
-                                          className="rounded-xl border border-red-200 bg-red-50 p-1.5 text-[#EF4444] hover:bg-red-100 cursor-pointer"
-                                          title="מחק משתמש"
-                                        >
-                                          <Trash2 className="h-4 w-4" />
-                                        </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setConfirmModal({
+                                            title: 'איפוס סיסמה חד-פעמי',
+                                            description: `פעולה זו תחליף את הסיסמה של ${u.full_name} (${u.email}) בסיסמה זמנית חד-פעמית ותתועד ביומן הביקורת.`,
+                                            confirmLabel: 'צור סיסמה זמנית',
+                                            tone: 'warning',
+                                            onConfirm: async () => {
+                                              const resetRes = await resetUserPassword(u.id);
+                                              setPasswordResetModal(resetRes);
+                                              toast.success('נוצרה סיסמה זמנית חד-פעמית');
+                                            },
+                                          })
+                                        }
+                                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#DDD6FE] bg-[#EDE7FF]/70 text-[#5B2EE6] hover:bg-[#EDE7FF] cursor-pointer"
+                                        title="איפוס סיסמה חד-פעמי"
+                                        aria-label={`איפוס סיסמה חד-פעמי עבור ${u.email}`}
+                                      >
+                                        <KeyRound className="h-4 w-4" aria-hidden="true" />
+                                      </button>
+                                      <button
+                                        id={`admin-delete-user-${u.id}`}
+                                        type="button"
+                                        onClick={() =>
+                                          setConfirmModal({
+                                            title: 'מחיקת משתמש לצמיתות',
+                                            description: `האם למחוק לצמיתות את ${u.full_name} (${u.email})?`,
+                                            confirmLabel: 'מחק משתמש',
+                                            tone: 'danger',
+                                            onConfirm: async () => {
+                                              await deleteUser(u.id);
+                                              setUsers((prev) =>
+                                                prev.filter((x) => x.id !== u.id),
+                                              );
+                                              setSelectedUserIds((prev) =>
+                                                prev.filter((id) => id !== u.id),
+                                              );
+                                              toast.success('המשתמש נמחק לצמיתות');
+                                            },
+                                          })
+                                        }
+                                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-red-200 bg-red-50 text-[#B91C1C] hover:bg-red-100 cursor-pointer"
+                                        title="מחק משתמש"
+                                        aria-label={`מחק את ${u.email}`}
+                                      >
+                                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                                      </button>
                                     </>
                                   )}
                                 </div>
@@ -1182,6 +1406,259 @@ export function AdminDashboardPage() {
                     </table>
                   </div>
                 </div>
+
+                {/* Mobile Editorial User Cards (< md) */}
+                <div className="space-y-3 md:hidden">
+                  <div className="flex items-center justify-between rounded-2xl border border-[#EAE6DF] bg-white px-4 py-3">
+                    <label className="flex min-h-[44px] items-center gap-2.5 text-sm font-extrabold text-[#0F0F17] cursor-pointer">
+                      <input
+                        id="admin-users-mobile-select-all"
+                        ref={setMobileSelectAllInputRef}
+                        type="checkbox"
+                        disabled={selectableFilteredUsers.length === 0}
+                        checked={allVisibleSelected}
+                        onChange={toggleSelectAllVisible}
+                        className="h-5 w-5 rounded accent-[#6C3DFF] cursor-pointer"
+                      />
+                      <span>בחר הכל ({selectableFilteredUsers.length})</span>
+                    </label>
+                    <span className="text-xs font-bold text-[#525266] tabular-nums">
+                      סה״כ {filteredUsers.length}
+                    </span>
+                  </div>
+
+                  {filteredUsers.map((u) => {
+                    const isSelf = u.id === student.id;
+                    const isSelected = selectedVisibleIds.includes(u.id);
+                    const draft = roleDrafts[u.id] || {
+                      role: u.role,
+                      campus_id: u.campus_id,
+                    };
+                    return (
+                      <article
+                        key={u.id}
+                        className={`sp-card space-y-3.5 p-4 ${
+                          isSelected ? 'border-[#6C3DFF] bg-[#EDE7FF]/25' : ''
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex min-w-0 items-start gap-3">
+                            <input
+                              type="checkbox"
+                              disabled={isSelf}
+                              checked={isSelected}
+                              onChange={() => toggleSelectUser(u.id)}
+                              aria-label={
+                                isSelf
+                                  ? 'לא ניתן לבחור את החשבון האישי שלך'
+                                  : `בחר את ${u.full_name} (${u.email})`
+                              }
+                              className="mt-1 h-5 w-5 shrink-0 rounded accent-[#6C3DFF] cursor-pointer disabled:opacity-35"
+                            />
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-black text-[#0F0F17]">
+                                {u.full_name} {isSelf && '(את/ה)'}
+                              </p>
+                              <p dir="ltr" className="truncate text-right text-xs text-[#525266]">
+                                {u.email}
+                              </p>
+                            </div>
+                          </div>
+                          {u.is_active ? (
+                            <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-extrabold text-[#047857]">
+                              פעיל
+                            </span>
+                          ) : (
+                            <span className="shrink-0 rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-extrabold text-[#B91C1C]">
+                              מושעה
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="grid gap-2.5">
+                          <select
+                            aria-label={`מוסד אקדמי עבור ${u.email}`}
+                            value={draft.campus_id ?? ''}
+                            onChange={(e) =>
+                              setRoleDrafts((prev) => ({
+                                ...prev,
+                                [u.id]: {
+                                  ...draft,
+                                  campus_id: e.target.value
+                                    ? Number(e.target.value)
+                                    : null,
+                                },
+                              }))
+                            }
+                            className="sp-input text-base"
+                          >
+                            <option value="">ללא שיוך מוסד</option>
+                            {campuses.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            aria-label={`תפקיד עבור ${u.email}`}
+                            disabled={isSelf}
+                            value={draft.role}
+                            onChange={(e) =>
+                              setRoleDrafts((prev) => ({
+                                ...prev,
+                                [u.id]: {
+                                  ...draft,
+                                  role: e.target.value as UserRole,
+                                },
+                              }))
+                            }
+                            className="sp-input text-base font-bold disabled:opacity-60"
+                          >
+                            <option value="student">סטודנט (student)</option>
+                            <option value="union_manager">מנהל אגודה (union_manager)</option>
+                            <option value="super_admin">מנהל מערכת (super_admin)</option>
+                          </select>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 border-t border-[#EAE6DF] pt-3">
+                          <button
+                            type="button"
+                            disabled={isSaving}
+                            onClick={() => void handleSaveUserRole(u.id)}
+                            className="sp-btn-primary min-h-[44px] flex-1 px-4 py-2 text-xs cursor-pointer"
+                          >
+                            שמור שינויים
+                          </button>
+                          {!isSelf && (
+                            <>
+                              <button
+                                type="button"
+                                aria-label={
+                                  u.is_active ? `השעה את ${u.email}` : `הפעל את ${u.email}`
+                                }
+                                onClick={() =>
+                                  setConfirmModal({
+                                    title: u.is_active
+                                      ? 'השעיית משתמש'
+                                      : 'הפעלת משתמש מחדש',
+                                    description: u.is_active
+                                      ? `השעיית ${u.email} תנתק ותחסום את הגישה למערכת.`
+                                      : `הפעלת ${u.email} תחזיר את הגישה למערכת.`,
+                                    confirmLabel: u.is_active ? 'השעה' : 'הפעל',
+                                    tone: 'warning',
+                                    onConfirm: async () => {
+                                      const updated = await updateUserStatus(
+                                        u.id,
+                                        !u.is_active,
+                                      );
+                                      setUsers((prev) =>
+                                        prev.map((x) =>
+                                          x.id === updated.id ? updated : x,
+                                        ),
+                                      );
+                                      toast.success(
+                                        updated.is_active ? 'המשתמש הופעל' : 'המשתמש הושעה',
+                                      );
+                                    },
+                                  })
+                                }
+                                className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-[#EAE6DF] bg-[#F8F6F3] text-[#525266] cursor-pointer"
+                              >
+                                {u.is_active ? (
+                                  <PauseCircle className="h-4 w-4" aria-hidden="true" />
+                                ) : (
+                                  <PlayCircle className="h-4 w-4" aria-hidden="true" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`איפוס סיסמה חד-פעמי עבור ${u.email}`}
+                                onClick={() =>
+                                  setConfirmModal({
+                                    title: 'איפוס סיסמה חד-פעמי',
+                                    description: `פעולה זו תחליף את הסיסמה של ${u.full_name} (${u.email}) בסיסמה זמנית חד-פעמית.`,
+                                    confirmLabel: 'צור סיסמה זמנית',
+                                    tone: 'warning',
+                                    onConfirm: async () => {
+                                      const resetRes = await resetUserPassword(u.id);
+                                      setPasswordResetModal(resetRes);
+                                      toast.success('נוצרה סיסמה זמנית חד-פעמית');
+                                    },
+                                  })
+                                }
+                                className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-[#DDD6FE] bg-[#EDE7FF]/70 text-[#5B2EE6] cursor-pointer"
+                              >
+                                <KeyRound className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`מחק את ${u.email}`}
+                                onClick={() =>
+                                  setConfirmModal({
+                                    title: 'מחיקת משתמש לצמיתות',
+                                    description: `האם למחוק לצמיתות את ${u.full_name} (${u.email})?`,
+                                    confirmLabel: 'מחק משתמש',
+                                    tone: 'danger',
+                                    onConfirm: async () => {
+                                      await deleteUser(u.id);
+                                      setUsers((prev) =>
+                                        prev.filter((x) => x.id !== u.id),
+                                      );
+                                      setSelectedUserIds((prev) =>
+                                        prev.filter((id) => id !== u.id),
+                                      );
+                                      toast.success('המשתמש נמחק לצמיתות');
+                                    },
+                                  })
+                                }
+                                className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-red-200 bg-red-50 text-[#B91C1C] cursor-pointer"
+                              >
+                                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+
+                {/* Floating Sticky Bulk Action Bar */}
+                {selectedVisibleIds.length > 0 && (
+                  <div
+                    id="admin-users-bulk-bar"
+                    role="region"
+                    aria-label="פעולות מרובות על משתמשים נבחרים"
+                    className="fixed inset-x-3 bottom-4 z-40 mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/15 bg-[#13111C] px-4 py-3 text-white shadow-2xl sp-safe-bottom sm:px-5"
+                  >
+                    <p className="text-sm font-black tabular-nums">
+                      נבחרו{' '}
+                      <span className="text-[#C8FF00]">
+                        {selectedVisibleIds.length}
+                      </span>{' '}
+                      משתמשים
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        id="admin-bulk-clear-btn"
+                        type="button"
+                        onClick={() => setSelectedUserIds([])}
+                        className="inline-flex min-h-[44px] items-center rounded-full border border-white/20 px-4 py-2 text-xs font-extrabold text-white hover:bg-white/10 cursor-pointer"
+                      >
+                        בטל בחירה
+                      </button>
+                      <button
+                        id="admin-bulk-delete-btn"
+                        type="button"
+                        onClick={openBulkDeleteModal}
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#DC2626] px-5 py-2 text-xs font-extrabold text-white transition-colors hover:bg-[#B91C1C] cursor-pointer tabular-nums"
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        <span>מחק {selectedVisibleIds.length} משתמשים</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1546,9 +2023,10 @@ export function AdminDashboardPage() {
                       />
                     </div>
                   ) : (
-                    <div className="overflow-x-auto">
+                    <>
+                    <div className="hidden overflow-x-auto md:block">
                       <table className="w-full text-right text-sm">
-                        <thead className="bg-[#F8F6F3] text-xs font-extrabold text-slate-500">
+                        <thead className="bg-[#F8F6F3] text-xs font-extrabold text-[#525266]">
                           <tr>
                             <th className="px-4 py-3.5">קוד הזמנה</th>
                             <th className="px-4 py-3.5">סטודנט</th>
@@ -1570,7 +2048,7 @@ export function AdminDashboardPage() {
                                 <p className="font-bold text-[#0F0F17]">
                                   {v.student_name}
                                 </p>
-                                <p dir="ltr" className="text-right text-xs text-slate-500">
+                                <p dir="ltr" className="text-right text-xs text-[#525266]">
                                   {v.student_email}
                                 </p>
                               </td>
@@ -1578,14 +2056,14 @@ export function AdminDashboardPage() {
                                 <p className="font-bold text-[#0F0F17]">
                                   {v.benefit_title}
                                 </p>
-                                <p className="text-xs text-slate-500">
+                                <p className="text-xs text-[#525266]">
                                   {v.merchant_name}
                                 </p>
                               </td>
                               <td className="px-4 py-3.5">
                                 <VoucherStatusBadge status={v.status} />
                                 {v.revoke_reason && (
-                                  <p className="mt-1 text-[11px] text-[#EF4444]">
+                                  <p className="mt-1 text-[11px] text-[#B91C1C]">
                                     {v.revoke_reason}
                                   </p>
                                 )}
@@ -1611,9 +2089,9 @@ export function AdminDashboardPage() {
                                           toast.success('השובר סומן כמומש');
                                         }
                                       }}
-                                      className="inline-flex items-center gap-1 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-extrabold text-[#10B981] hover:bg-emerald-100 cursor-pointer"
+                                      className="inline-flex min-h-[38px] items-center gap-1 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-extrabold text-[#047857] hover:bg-emerald-100 cursor-pointer"
                                     >
-                                      <CheckCircle2 className="h-3.5 w-3.5" />
+                                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                                       <span>ממש</span>
                                     </button>
                                     <button
@@ -1639,9 +2117,9 @@ export function AdminDashboardPage() {
                                           },
                                         })
                                       }
-                                      className="inline-flex items-center gap-1 rounded-xl bg-red-50 px-3 py-1.5 text-xs font-extrabold text-[#EF4444] hover:bg-red-100 cursor-pointer"
+                                      className="inline-flex min-h-[38px] items-center gap-1 rounded-xl bg-red-50 px-3 py-1.5 text-xs font-extrabold text-[#B91C1C] hover:bg-red-100 cursor-pointer"
                                     >
-                                      <Ban className="h-3.5 w-3.5" />
+                                      <Ban className="h-3.5 w-3.5" aria-hidden="true" />
                                       <span>בטל</span>
                                     </button>
                                   </div>
@@ -1652,6 +2130,90 @@ export function AdminDashboardPage() {
                         </tbody>
                       </table>
                     </div>
+                    <div className="divide-y divide-[#EAE6DF] md:hidden">
+                      {filteredVouchers.map((v) => (
+                        <article key={v.id} className="space-y-2.5 p-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span
+                              dir="ltr"
+                              className="rounded-lg bg-[#F8F6F3] px-2.5 py-1 font-mono text-xs font-black text-[#0F0F17]"
+                            >
+                              {v.order_code}
+                            </span>
+                            <VoucherStatusBadge status={v.status} />
+                          </div>
+                          <div>
+                            <p className="text-sm font-black text-[#0F0F17]">
+                              {v.benefit_title}
+                            </p>
+                            <p className="text-xs text-[#525266]">
+                              {v.merchant_name} • {v.student_name} ({v.student_email})
+                            </p>
+                            {v.revoke_reason && (
+                              <p className="mt-1 text-xs font-semibold text-[#B91C1C]">
+                                סיבת ביטול: {v.revoke_reason}
+                              </p>
+                            )}
+                          </div>
+                          {v.status === 'active' && (
+                            <div className="grid grid-cols-2 gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const res = await verifyVoucher({
+                                    order_code: v.order_code,
+                                    mark_redeemed: true,
+                                  });
+                                  if (res.valid && res.redemption) {
+                                    setRedemptions((prev) =>
+                                      prev.map((x) =>
+                                        x.id === res.redemption!.id
+                                          ? res.redemption!
+                                          : x,
+                                      ),
+                                    );
+                                    toast.success('השובר סומן כמומש');
+                                  }
+                                }}
+                                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-emerald-50 px-3 py-2 text-xs font-extrabold text-[#047857] cursor-pointer"
+                              >
+                                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                                <span>ממש שובר</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setConfirmModal({
+                                    title: 'ביטול שובר (Revoke)',
+                                    description: `ביטול השובר ${v.order_code} של ${v.student_name} ימנע את מימושו בקופה.`,
+                                    confirmLabel: 'בטל שובר',
+                                    tone: 'danger',
+                                    reasonPromptLabel: 'סיבת הביטול (חובה):',
+                                    onConfirm: async (reason) => {
+                                      const updated = await revokeVoucher(
+                                        v.id,
+                                        reason || 'בוטל ע״י מנהל מערכת',
+                                      );
+                                      setRedemptions((prev) =>
+                                        prev.map((x) =>
+                                          x.id === updated.id ? updated : x,
+                                        ),
+                                      );
+                                      toast.success('השובר בוטל ונרשם ביומן הפעילות');
+                                    },
+                                  })
+                                }
+                                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-red-50 px-3 py-2 text-xs font-extrabold text-[#B91C1C] cursor-pointer"
+                              >
+                                <Ban className="h-4 w-4" aria-hidden="true" />
+                                <span>בטל שובר</span>
+                              </button>
+                            </div>
+                          )}
+                        </article>
+                      ))}
+                    </div>
+                    </>
                   )}
                 </div>
               </div>
@@ -1662,6 +2224,7 @@ export function AdminDashboardPage() {
               <div className="space-y-4">
                 <div className="sp-card grid gap-3 p-4 md:grid-cols-12">
                   <input
+                    aria-label="סינון יומן ביקורת לפי אימייל מבצע הפעולה"
                     value={auditActorFilter}
                     onChange={(e) => {
                       setAuditActorFilter(e.target.value);
@@ -1671,6 +2234,7 @@ export function AdminDashboardPage() {
                     className="sp-input text-xs md:col-span-6"
                   />
                   <select
+                    aria-label="סינון יומן ביקורת לפי סוג ישות"
                     value={auditEntityFilter}
                     onChange={(e) => {
                       setAuditEntityFilter(e.target.value);
@@ -1692,9 +2256,9 @@ export function AdminDashboardPage() {
                 </div>
 
                 <div className="sp-card overflow-hidden">
-                  <div className="overflow-x-auto">
+                  <div className="hidden overflow-x-auto md:block">
                     <table className="w-full text-right text-xs">
-                      <thead className="bg-[#F8F6F3] font-extrabold text-slate-500">
+                      <thead className="bg-[#F8F6F3] font-extrabold text-[#525266]">
                         <tr>
                           <th className="px-4 py-3">תאריך</th>
                           <th className="px-4 py-3">מבצע</th>
@@ -1706,7 +2270,7 @@ export function AdminDashboardPage() {
                       <tbody className="divide-y divide-[#EAE6DF]">
                         {(auditPage?.items || []).map((log) => (
                           <tr key={log.id}>
-                            <td className="whitespace-nowrap px-4 py-3 text-slate-500">
+                            <td className="whitespace-nowrap px-4 py-3 text-[#525266]">
                               {new Date(log.created_at).toLocaleString('he-IL')}
                             </td>
                             <td dir="ltr" className="px-4 py-3 text-right font-semibold">
@@ -1715,18 +2279,18 @@ export function AdminDashboardPage() {
                             <td className="px-4 py-3">
                               <span
                                 dir="ltr"
-                                className="rounded-lg bg-[#EDE7FF] px-2 py-0.5 font-mono font-bold text-[#6C3DFF]"
+                                className="rounded-lg bg-[#EDE7FF] px-2 py-0.5 font-mono font-bold text-[#5B2EE6]"
                               >
                                 {log.action}
                               </span>
                             </td>
-                            <td className="px-4 py-3 text-slate-600">
+                            <td className="px-4 py-3 text-[#525266]">
                               {log.entity_type}
                               {log.entity_id ? ` #${log.entity_id}` : ''}
                             </td>
                             <td
                               dir="ltr"
-                              className="max-w-xs truncate px-4 py-3 text-right font-mono text-[11px] text-slate-500"
+                              className="max-w-xs truncate px-4 py-3 text-right font-mono text-[11px] text-[#525266]"
                               title={log.details}
                             >
                               {log.details}
@@ -1735,6 +2299,35 @@ export function AdminDashboardPage() {
                         ))}
                       </tbody>
                     </table>
+                  </div>
+                  <div className="divide-y divide-[#EAE6DF] md:hidden">
+                    {(auditPage?.items || []).map((log) => (
+                      <article key={log.id} className="space-y-2 p-4 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span
+                            dir="ltr"
+                            className="rounded-lg bg-[#EDE7FF] px-2 py-0.5 font-mono font-bold text-[#5B2EE6]"
+                          >
+                            {log.action}
+                          </span>
+                          <span className="text-[11px] text-[#525266] tabular-nums">
+                            {new Date(log.created_at).toLocaleString('he-IL')}
+                          </span>
+                        </div>
+                        <p dir="ltr" className="truncate text-right font-semibold text-[#0F0F17]">
+                          {log.actor_email}
+                        </p>
+                        <p className="text-[#525266]">
+                          ישות: <span className="font-mono font-bold">{log.entity_type}{log.entity_id ? ` #${log.entity_id}` : ''}</span>
+                        </p>
+                        <p
+                          dir="ltr"
+                          className="break-all rounded-xl bg-[#F8F6F3] p-2 text-right font-mono text-[11px] text-[#525266]"
+                        >
+                          {log.details}
+                        </p>
+                      </article>
+                    ))}
                   </div>
 
                   {auditPage && auditPage.total > auditPage.page_size && (

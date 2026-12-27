@@ -7,7 +7,12 @@ from app.core.database import get_db
 from app.models.announcement import Announcement
 from app.models.campus import Campus
 from app.models.student import Student, UserRole
-from app.routers.deps import require_union_or_admin
+from app.routers.deps import (
+    get_optional_student,
+    parse_campus_header,
+    require_union_or_admin,
+    resolve_scoped_campus_id,
+)
 from app.schemas.portal import (
     AnnouncementCreate,
     AnnouncementResponse,
@@ -25,15 +30,25 @@ router = APIRouter(prefix="/announcements", tags=["Announcements"])
 )
 def list_announcements(
     campus_id: int | None = Query(default=None),
+    header_campus_id: int | None = Depends(parse_campus_header),
     db: Session = Depends(get_db),
+    current_user: Student | None = Depends(get_optional_student),
 ) -> list[AnnouncementResponse]:
+    scoped_campus_id = resolve_scoped_campus_id(
+        db,
+        current_user=current_user,
+        requested_campus_id=campus_id,
+        header_campus_id=header_campus_id,
+        allow_none_for_admin=True,
+        allow_public_active_only=True,
+    )
     stmt = select(Announcement).order_by(
         Announcement.pinned.desc(),
         Announcement.created_at.desc(),
         Announcement.id.desc(),
     )
-    if campus_id is not None:
-        stmt = stmt.where(Announcement.campus_id == campus_id)
+    if scoped_campus_id is not None:
+        stmt = stmt.where(Announcement.campus_id == scoped_campus_id)
 
     rows = db.scalars(stmt).all()
     return [AnnouncementResponse.model_validate(row) for row in rows]
@@ -43,34 +58,28 @@ def list_announcements(
     "",
     response_model=AnnouncementResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Publish a new union announcement (union_manager for own campus or super_admin)",
+    summary="Publish a new union announcement (union_manager for own campus or super_admin for any campus)",
 )
 def create_announcement(
     payload: AnnouncementCreate,
+    campus_id: int | None = Query(default=None),
+    header_campus_id: int | None = Depends(parse_campus_header),
     db: Session = Depends(get_db),
     current_user: Student = Depends(require_union_or_admin),
 ) -> AnnouncementResponse:
-    is_super_admin = current_user.role == UserRole.SUPER_ADMIN.value
-    target_campus_id = (
-        payload.campus_id
-        if is_super_admin and payload.campus_id
-        else current_user.campus_id
+    effective_requested = payload.campus_id if payload.campus_id is not None else campus_id
+    target_campus_id = resolve_scoped_campus_id(
+        db,
+        current_user=current_user,
+        requested_campus_id=effective_requested,
+        header_campus_id=header_campus_id,
+        allow_none_for_admin=False,
     )
 
     if target_campus_id is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="יש לשייך קמפוס לפני פרסום הודעה",
-        )
-
-    if (
-        not is_super_admin
-        and payload.campus_id is not None
-        and payload.campus_id != current_user.campus_id
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="מנהל אגודה רשאי לפרסם הודעות רק בקמפוס המשויך אליו",
         )
 
     if db.get(Campus, target_campus_id) is None:

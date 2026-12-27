@@ -10,8 +10,10 @@ from app.models.student import Student, UserRole
 from app.routers.deps import (
     get_current_student,
     get_optional_student,
+    parse_campus_header,
     require_super_admin,
     require_union_or_admin,
+    resolve_scoped_campus_id,
 )
 from app.schemas.benefit import (
     BenefitCreate,
@@ -59,9 +61,18 @@ def _serialize_benefit(benefit: Benefit, claimed_count: int = 0) -> BenefitRespo
 def list_benefits(
     campus_id: int | None = Query(default=None),
     include_inactive: bool = Query(default=False),
+    header_campus_id: int | None = Depends(parse_campus_header),
     db: Session = Depends(get_db),
     current_user: Student | None = Depends(get_optional_student),
 ) -> list[BenefitResponse]:
+    scoped_campus_id = resolve_scoped_campus_id(
+        db,
+        current_user=current_user,
+        requested_campus_id=campus_id,
+        header_campus_id=header_campus_id,
+        allow_none_for_admin=True,
+        allow_public_active_only=True,
+    )
     stmt = (
         select(Benefit)
         .options(joinedload(Benefit.campus))
@@ -90,9 +101,9 @@ def list_benefits(
     else:
         stmt = stmt.where(Benefit.is_active.is_(True))
 
-    if campus_id is not None:
+    if scoped_campus_id is not None:
         stmt = stmt.where(
-            or_(Benefit.campus_id.is_(None), Benefit.campus_id == campus_id)
+            or_(Benefit.campus_id.is_(None), Benefit.campus_id == scoped_campus_id)
         )
 
     rows = db.scalars(stmt).unique().all()
@@ -117,29 +128,39 @@ def list_benefits(
     "",
     response_model=BenefitResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Create a new benefit (union_manager: own campus; super_admin: global or campus)",
+    summary="Create a new benefit (union_manager: own campus; super_admin: global or targeted campus)",
 )
 def create_benefit(
     payload: BenefitCreate,
+    campus_id: int | None = Query(default=None),
+    header_campus_id: int | None = Depends(parse_campus_header),
     db: Session = Depends(get_db),
     current_user: Student = Depends(require_union_or_admin),
 ) -> BenefitResponse:
     is_super_admin = current_user.role == UserRole.SUPER_ADMIN.value
+    effective_requested = payload.campus_id if payload.campus_id is not None else campus_id
 
     if is_super_admin:
-        target_campus_id = payload.campus_id
+        target_campus_id = resolve_scoped_campus_id(
+            db,
+            current_user=current_user,
+            requested_campus_id=effective_requested,
+            header_campus_id=header_campus_id,
+            allow_none_for_admin=True,
+        )
     else:
         if current_user.campus_id is None:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="יש לשייך קמפוס למנהל האגודה לפני יצירת הטבה",
             )
-        if payload.campus_id is not None and payload.campus_id != current_user.campus_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="מנהל אגודה רשאי ליצור הטבות רק עבור הקמפוס המשויך אליו",
-            )
-        target_campus_id = current_user.campus_id
+        target_campus_id = resolve_scoped_campus_id(
+            db,
+            current_user=current_user,
+            requested_campus_id=effective_requested,
+            header_campus_id=header_campus_id,
+            allow_none_for_admin=False,
+        )
 
     if target_campus_id is not None and db.get(Campus, target_campus_id) is None:
         raise HTTPException(
@@ -327,18 +348,22 @@ def get_my_redemptions(
 @redemptions_router.get(
     "",
     response_model=list[VoucherRedemptionResponse],
-    summary="Search & filter vouchers (super_admin: all; union_manager: own campus only)",
+    summary="Search & filter vouchers (super_admin: all or scoped campus; union_manager: own campus only)",
 )
 def list_redemptions(
     q: str | None = Query(default=None),
     voucher_status: VoucherStatus | None = Query(default=None, alias="status"),
+    campus_id: int | None = Query(default=None),
+    header_campus_id: int | None = Depends(parse_campus_header),
     db: Session = Depends(get_db),
     current_user: Student = Depends(require_union_or_admin),
 ) -> list[VoucherRedemptionResponse]:
-    scoped_campus_id = (
-        None
-        if current_user.role == UserRole.SUPER_ADMIN.value
-        else current_user.campus_id
+    scoped_campus_id = resolve_scoped_campus_id(
+        db,
+        current_user=current_user,
+        requested_campus_id=campus_id,
+        header_campus_id=header_campus_id,
+        allow_none_for_admin=True,
     )
     return voucher_service.list_all_redemptions(
         db,

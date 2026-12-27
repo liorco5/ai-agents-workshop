@@ -19,12 +19,15 @@ from app.schemas.auth import (
     AdminOverviewResponse,
     AuditLogPageResponse,
     AuditLogResponse,
+    BulkDeleteUsersRequest,
+    BulkDeleteUsersResponse,
     CampusStatsItem,
     LogoutResponse,
     PasswordResetResponse,
     ProfileUpdate,
     SelfDeleteAccountRequest,
     StudentResponse,
+    UserDeleteResponse,
     UserRoleUpdate,
     UserStatusUpdate,
 )
@@ -32,6 +35,7 @@ from app.services.audit_service import record_audit
 from app.services.auth_service import (
     admin_reset_user_password,
     delete_own_account,
+    purge_users_and_dependencies,
     serialize_student,
     update_own_profile,
 )
@@ -222,14 +226,15 @@ def update_user_status(
 
 @users_router.delete(
     "/{user_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-    summary="Delete a user account (super_admin only, with self-deletion guard)",
+    response_model=UserDeleteResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Delete a user account cleanly with full FK cleanup (super_admin only, with self-deletion guard)",
 )
 def delete_user(
     user_id: int,
     db: Session = Depends(get_db),
     admin: Student = Depends(require_super_admin),
-) -> None:
+) -> UserDeleteResponse:
     user = db.get(Student, user_id)
     if user is None:
         raise HTTPException(
@@ -242,8 +247,24 @@ def delete_user(
             detail="לא ניתן למחוק את החשבון האישי שלך",
         )
 
+    if user.role == UserRole.SUPER_ADMIN.value and user.is_active:
+        active_admins = int(
+            db.scalar(
+                select(func.count(Student.id)).where(
+                    Student.role == UserRole.SUPER_ADMIN.value,
+                    Student.is_active.is_(True),
+                )
+            )
+            or 0
+        )
+        if active_admins <= 1:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="לא ניתן למחוק את מנהל המערכת הפעיל היחיד",
+            )
+
     target_email = user.email
-    db.delete(user)
+    purge_users_and_dependencies(db, [user_id])
     record_audit(
         db,
         actor=admin,
@@ -253,6 +274,93 @@ def delete_user(
         details={"target_email": target_email},
     )
     db.commit()
+    return UserDeleteResponse(deleted=True, user_id=user_id)
+
+
+@users_router.post(
+    "/bulk-delete",
+    response_model=BulkDeleteUsersResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Bulk delete multiple users in a single transaction (super_admin only, skips self & last active super_admin)",
+)
+def bulk_delete_users(
+    payload: BulkDeleteUsersRequest,
+    db: Session = Depends(get_db),
+    admin: Student = Depends(require_super_admin),
+) -> BulkDeleteUsersResponse:
+    # Preserve order while deduplicating
+    requested_ids = list(dict.fromkeys(payload.user_ids))
+    skipped_ids: list[int] = []
+    candidate_ids: list[int] = []
+
+    for uid in requested_ids:
+        if uid == admin.id:
+            skipped_ids.append(uid)
+        else:
+            candidate_ids.append(uid)
+
+    if not candidate_ids:
+        return BulkDeleteUsersResponse(
+            deleted_ids=[],
+            deleted_count=0,
+            skipped_ids=skipped_ids,
+        )
+
+    existing_users = db.scalars(
+        select(Student).where(Student.id.in_(candidate_ids))
+    ).all()
+    by_id = {u.id: u for u in existing_users}
+
+    # Count active super admins to guarantee at least one always remains
+    total_active_admins = int(
+        db.scalar(
+            select(func.count(Student.id)).where(
+                Student.role == UserRole.SUPER_ADMIN.value,
+                Student.is_active.is_(True),
+            )
+        )
+        or 0
+    )
+    remaining_active_admins = total_active_admins
+
+    to_delete_ids: list[int] = []
+    deleted_emails: list[str] = []
+
+    for uid in candidate_ids:
+        u = by_id.get(uid)
+        if u is None:
+            skipped_ids.append(uid)
+            continue
+        if u.role == UserRole.SUPER_ADMIN.value and u.is_active:
+            if remaining_active_admins <= 1:
+                skipped_ids.append(uid)
+                continue
+            remaining_active_admins -= 1
+        to_delete_ids.append(u.id)
+        deleted_emails.append(u.email)
+
+    if to_delete_ids:
+        purge_users_and_dependencies(db, to_delete_ids)
+        record_audit(
+            db,
+            actor=admin,
+            action="user.bulk_delete",
+            entity_type="user",
+            entity_id=",".join(str(i) for i in to_delete_ids[:20]),
+            details={
+                "deleted_count": len(to_delete_ids),
+                "deleted_ids": to_delete_ids,
+                "deleted_emails": deleted_emails[:25],
+                "skipped_ids": skipped_ids,
+            },
+        )
+        db.commit()
+
+    return BulkDeleteUsersResponse(
+        deleted_ids=to_delete_ids,
+        deleted_count=len(to_delete_ids),
+        skipped_ids=skipped_ids,
+    )
 
 
 @users_router.post(

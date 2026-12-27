@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   AlertTriangle,
@@ -43,8 +43,10 @@ import {
 } from '../api/campaigns';
 import {
   claimBenefit,
+  getCampus,
   listAnnouncements,
   listBenefits,
+  listCampuses,
   listEvents,
   listMyRedemptions,
 } from '../api/portal';
@@ -56,6 +58,7 @@ import {
   PortalLayout,
   type SidebarNavItem,
 } from '../components/layout/PortalLayout';
+import { SuperAdminCampusRibbon } from '../components/layout/SuperAdminCampusRibbon';
 import {
   DigitalVoucherModal,
   VoucherStatusBadge,
@@ -69,6 +72,7 @@ import type {
   Announcement,
   Benefit,
   Campaign,
+  Campus,
   CampusEvent,
   VoucherRedemption,
 } from '../types';
@@ -99,6 +103,24 @@ export function StudentPortalPage() {
   const toast = useToast();
   const navigate = useNavigate();
   const { section } = useParams<{ section?: string }>();
+  const [searchParams] = useSearchParams();
+
+  const isSuperAdmin = student?.role === 'super_admin';
+  const rawCampusParam = isSuperAdmin ? searchParams.get('campus_id') : null;
+  const parsedCampusParam =
+    rawCampusParam && /^\d+$/.test(rawCampusParam)
+      ? Number(rawCampusParam)
+      : null;
+
+  const [inspectedCampus, setInspectedCampus] = useState<Campus | null>(null);
+  const [fallbackCampusId, setFallbackCampusId] = useState<number | null>(null);
+
+  const scopedCampusId: number | undefined = isSuperAdmin
+    ? (parsedCampusParam ??
+      student?.campus_id ??
+      fallbackCampusId ??
+      undefined)
+    : (student?.campus_id ?? undefined);
 
   const activeTab: StudentSection =
     section && VALID_SECTIONS.has(section as StudentSection)
@@ -106,7 +128,12 @@ export function StudentPortalPage() {
       : 'home';
 
   const setActiveTab = (next: StudentSection) => {
-    navigate(next === 'home' ? '/portal' : `/portal/${next}`);
+    const base = next === 'home' ? '/portal' : `/portal/${next}`;
+    if (isSuperAdmin && scopedCampusId) {
+      navigate(`${base}?campus_id=${scopedCampusId}`);
+    } else {
+      navigate(base);
+    }
   };
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -152,7 +179,42 @@ export function StudentPortalPage() {
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [changingPassword, setChangingPassword] = useState(false);
 
-  const campus = student?.campus_info;
+  // Resolve target campus for super_admin if no campus_id is attached to account or URL
+  useEffect(() => {
+    if (!isSuperAdmin || parsedCampusParam || student?.campus_id) return;
+    let active = true;
+    listCampuses(true)
+      .then((list) => {
+        if (!active || list.length === 0) return;
+        const firstActive = list.find((c) => c.is_active) ?? list[0];
+        setFallbackCampusId(firstActive.id);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isSuperAdmin, parsedCampusParam, student?.campus_id]);
+
+  // Fetch inspected campus metadata when super_admin switches campus
+  useEffect(() => {
+    if (!isSuperAdmin || !scopedCampusId) return;
+    let active = true;
+    getCampus(scopedCampusId)
+      .then((c) => {
+        if (active) setInspectedCampus(c);
+      })
+      .catch(() => {
+        if (active) toast.error('הקמפוס המבוקש לא נמצא');
+      });
+    return () => {
+      active = false;
+    };
+  }, [isSuperAdmin, scopedCampusId, toast]);
+
+  const campus =
+    isSuperAdmin && inspectedCampus && inspectedCampus.id === scopedCampusId
+      ? inspectedCampus
+      : (student?.campus_info ?? null);
   const primaryColor = campus?.primary_color || '#6C3DFF';
   const secondaryColor = campus?.secondary_color || '#A855F7';
   const profileName = profileNameDraft ?? student?.full_name ?? '';
@@ -160,14 +222,13 @@ export function StudentPortalPage() {
   useEffect(() => {
     if (!student) return;
     let active = true;
-    const campusId = student.campus_id ?? undefined;
 
     Promise.all([
-      listBenefits(campusId),
+      listBenefits(scopedCampusId),
       listMyRedemptions(),
       listCampaigns(),
-      listAnnouncements(campusId),
-      listEvents(campusId),
+      listAnnouncements(scopedCampusId),
+      listEvents(scopedCampusId),
     ])
       .then(([ben, red, camp, ann, ev]) => {
         if (!active) return;
@@ -187,7 +248,7 @@ export function StudentPortalPage() {
     return () => {
       active = false;
     };
-  }, [student, toast]);
+  }, [student, scopedCampusId, toast]);
 
   const query = searchQuery.trim().toLowerCase();
 
@@ -325,7 +386,7 @@ export function StudentPortalPage() {
       const created = await createDemandCampaign({
         title: demandTitle.trim(),
         category: demandCategory,
-        location: student.campus,
+        location: campus?.name || student.campus,
         target_budget: Math.round(budget),
         target_threshold: Math.max(5, Math.round(threshold || 50)),
         notes: demandNotes.trim() || undefined,
@@ -632,8 +693,22 @@ export function StudentPortalPage() {
       activeNavId={activeTab}
       onSelectNav={(id) => setActiveTab(id as StudentSection)}
       managementSwitch={managementSwitch}
+      topBanner={
+        isSuperAdmin ? (
+          <SuperAdminCampusRibbon
+            mode="portal"
+            activeCampusId={scopedCampusId ?? null}
+            activeCampus={campus}
+            onSelectCampus={(id) =>
+              navigate(
+                `${activeTab === 'home' ? '/portal' : `/portal/${activeTab}`}?campus_id=${id}`,
+              )
+            }
+          />
+        ) : undefined
+      }
       topBarContent={
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-2 sm:gap-3">
           <div className="relative max-w-md flex-1">
             <Search className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#525266]" />
             <input
@@ -649,11 +724,12 @@ export function StudentPortalPage() {
           <button
             id="portal-open-demand-btn"
             type="button"
+            aria-label="בקשת ביקוש חדשה"
             onClick={() => setDemandModalOpen(true)}
-            className="sp-btn-primary hidden items-center gap-1.5 px-4 py-2.5 text-xs sm:inline-flex cursor-pointer"
+            className="sp-btn-primary inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 px-3 py-2 text-xs sm:px-4 sm:py-2.5 cursor-pointer"
           >
-            <PlusCircle className="h-4 w-4" />
-            <span>בקשת ביקוש חדשה</span>
+            <PlusCircle className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden sm:inline">בקשת ביקוש חדשה</span>
           </button>
         </div>
       }
@@ -663,7 +739,7 @@ export function StudentPortalPage() {
         {activeTab === 'home' && (
           <section
             id="campus-hero-banner"
-            className="relative overflow-hidden rounded-[2rem] bg-[#13111C] p-7 text-white shadow-xl sm:p-10"
+            className="relative overflow-hidden rounded-[2rem] bg-[#13111C] p-6 text-white shadow-xl sm:p-10"
             style={{
               backgroundImage: campus?.banner_image_url
                 ? `linear-gradient(125deg, #13111CF2 0%, ${primaryColor}DF 58%, ${secondaryColor}BB 100%), url(${resolveMediaUrl(campus.banner_image_url)})`
@@ -674,7 +750,7 @@ export function StudentPortalPage() {
           >
             <div className="relative z-10 max-w-2xl space-y-3.5">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C8FF00] px-3.5 py-1 text-xs font-black text-[#0F0F17]">
-                <span>{student.campus}</span>
+                <span>{campus?.name || student.campus}</span>
               </span>
               <h1 className="text-2xl font-black leading-[1.12] tracking-tight sm:text-4xl">
                 {campus?.banner_title || `שלום ${student.full_name}`}
@@ -1329,16 +1405,16 @@ export function StudentPortalPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="demand-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F0F17]/60 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F0F17]/60 p-3 sm:p-4 backdrop-blur-xs"
           onClick={() => setDemandModalOpen(false)}
         >
           <div
             ref={demandModalRef}
             tabIndex={-1}
-            className="w-full max-w-lg rounded-3xl border border-[#EAE6DF] bg-white p-6 shadow-2xl focus:outline-none"
+            className="flex max-h-[90dvh] w-[calc(100%-0.5rem)] max-w-lg flex-col overflow-hidden rounded-3xl border border-[#EAE6DF] bg-white shadow-2xl focus:outline-none"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#EAE6DF] px-5 py-4 sm:px-6">
               <h2 id="demand-modal-title" className="text-lg font-black text-[#0F0F17]">
                 פתיחת בקשת ביקוש חדשה
               </h2>
@@ -1346,84 +1422,86 @@ export function StudentPortalPage() {
                 type="button"
                 aria-label="סגור חלון פתיחת בקשת ביקוש"
                 onClick={() => setDemandModalOpen(false)}
-                className="flex h-10 w-10 items-center justify-center rounded-xl text-[#525266] hover:bg-[#F8F6F3] cursor-pointer"
+                className="flex h-11 w-11 items-center justify-center rounded-xl text-[#525266] hover:bg-[#F8F6F3] cursor-pointer"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
-            <NonBindingNotice compact className="mt-3" />
-            <form onSubmit={handleCreateDemand} className="mt-4 space-y-3.5">
-              <input
-                required
-                minLength={3}
-                aria-label="שם המוצר או השירות המבוקש"
-                value={demandTitle}
-                onChange={(e) => setDemandTitle(e.target.value)}
-                placeholder="מה המוצר או השירות המבוקש? *"
-                className="sp-input"
-              />
-              <div className="grid grid-cols-2 gap-3">
-                <select
-                  aria-label="קטגוריה"
-                  value={demandCategory}
-                  onChange={(e) => setDemandCategory(e.target.value)}
-                  className="sp-input text-sm"
-                >
-                  {CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
+            <div className="overflow-y-auto px-5 py-4 sm:px-6">
+              <NonBindingNotice compact />
+              <form onSubmit={handleCreateDemand} className="mt-4 space-y-3.5">
                 <input
-                  type="number"
                   required
-                  min={1}
-                  aria-label="תקציב יעד בשקלים"
-                  value={demandBudget}
-                  onChange={(e) => setDemandBudget(e.target.value)}
-                  placeholder="תקציב יעד (₪) *"
+                  minLength={3}
+                  aria-label="שם המוצר או השירות המבוקש"
+                  value={demandTitle}
+                  onChange={(e) => setDemandTitle(e.target.value)}
+                  placeholder="מה המוצר או השירות המבוקש? *"
                   className="sp-input"
                 />
-              </div>
-              <input
-                type="number"
-                min={5}
-                max={5000}
-                aria-label="יעד סטודנטים מתעניינים"
-                value={demandThreshold}
-                onChange={(e) => setDemandThreshold(e.target.value)}
-                placeholder="יעד סטודנטים מתעניינים (ברירת מחדל 50)"
-                className="sp-input"
-              />
-              <textarea
-                rows={3}
-                aria-label="העדפות ודגשים"
-                value={demandNotes}
-                onChange={(e) => setDemandNotes(e.target.value)}
-                placeholder="העדפות ודגשים (אופציונלי)"
-                className="sp-input resize-none"
-              />
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setDemandModalOpen(false)}
-                  className="sp-btn-secondary px-4 py-2 text-xs cursor-pointer"
-                >
-                  ביטול
-                </button>
-                <button
-                  type="submit"
-                  disabled={creatingDemand}
-                  className="sp-btn-primary inline-flex items-center gap-1.5 px-5 py-2 text-xs cursor-pointer"
-                >
-                  {creatingDemand && (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                  )}
-                  <span>פתח קמפיין ביקוש</span>
-                </button>
-              </div>
-            </form>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <select
+                    aria-label="קטגוריה"
+                    value={demandCategory}
+                    onChange={(e) => setDemandCategory(e.target.value)}
+                    className="sp-input text-sm"
+                  >
+                    {CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    required
+                    min={1}
+                    aria-label="תקציב יעד בשקלים"
+                    value={demandBudget}
+                    onChange={(e) => setDemandBudget(e.target.value)}
+                    placeholder="תקציב יעד (₪) *"
+                    className="sp-input"
+                  />
+                </div>
+                <input
+                  type="number"
+                  min={5}
+                  max={5000}
+                  aria-label="יעד סטודנטים מתעניינים"
+                  value={demandThreshold}
+                  onChange={(e) => setDemandThreshold(e.target.value)}
+                  placeholder="יעד סטודנטים מתעניינים (ברירת מחדל 50)"
+                  className="sp-input"
+                />
+                <textarea
+                  rows={3}
+                  aria-label="העדפות ודגשים"
+                  value={demandNotes}
+                  onChange={(e) => setDemandNotes(e.target.value)}
+                  placeholder="העדפות ודגשים (אופציונלי)"
+                  className="sp-input resize-none"
+                />
+                <div className="sp-safe-bottom flex flex-wrap justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setDemandModalOpen(false)}
+                    className="sp-btn-secondary min-h-[44px] px-4 py-2 text-xs cursor-pointer"
+                  >
+                    ביטול
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={creatingDemand}
+                    className="sp-btn-primary inline-flex min-h-[44px] items-center gap-1.5 px-5 py-2 text-xs cursor-pointer"
+                  >
+                    {creatingDemand && (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    )}
+                    <span>פתח קמפיין ביקוש</span>
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
         </div>
       )}
@@ -1434,7 +1512,7 @@ export function StudentPortalPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-account-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F0F17]/65 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F0F17]/65 p-3 sm:p-4 backdrop-blur-xs"
           onClick={() => {
             if (!deletingAccount) {
               setDeleteModalOpen(false);
@@ -1445,10 +1523,10 @@ export function StudentPortalPage() {
           <div
             ref={deleteModalRef}
             tabIndex={-1}
-            className="w-full max-w-md rounded-3xl border border-red-200 bg-white p-6 shadow-2xl space-y-4 focus:outline-none"
+            className="flex max-h-[90dvh] w-[calc(100%-0.5rem)] max-w-md flex-col overflow-hidden rounded-3xl border border-red-200 bg-white shadow-2xl focus:outline-none"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-3">
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-red-100 px-5 py-4 sm:px-6">
               <div className="flex items-center gap-2.5 text-[#B91C1C]">
                 <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />
                 <h2 id="delete-account-modal-title" className="text-lg font-black">
@@ -1463,59 +1541,61 @@ export function StudentPortalPage() {
                   setDeleteModalOpen(false);
                   setDeletePassword('');
                 }}
-                className="flex h-10 w-10 items-center justify-center rounded-xl text-[#525266] hover:bg-[#F8F6F3] cursor-pointer"
+                className="flex h-11 w-11 items-center justify-center rounded-xl text-[#525266] hover:bg-[#F8F6F3] cursor-pointer"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
-            <p className="text-xs leading-relaxed text-[#525266]">
-              פעולה זו תמחק לצמיתות את חשבונך ({student.email}), את בקשות הביקוש
-              ואת כל שוברי ההטבה המשויכים אליו. הזינו את הסיסמה הנוכחית שלכם כדי
-              לאשר.
-            </p>
-            <form onSubmit={handleDeleteOwnAccount} className="space-y-4">
-              <div>
-                <label
-                  htmlFor="delete-account-password"
-                  className="mb-1 block text-xs font-bold text-[#0F0F17]"
-                >
-                  סיסמה נוכחית לאימות
-                </label>
-                <input
-                  id="delete-account-password"
-                  type="password"
-                  required
-                  autoComplete="current-password"
-                  value={deletePassword}
-                  onChange={(e) => setDeletePassword(e.target.value)}
-                  className="sp-input"
-                />
-              </div>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  disabled={deletingAccount}
-                  onClick={() => {
-                    setDeleteModalOpen(false);
-                    setDeletePassword('');
-                  }}
-                  className="sp-btn-secondary px-4 py-2 text-xs cursor-pointer"
-                >
-                  ביטול
-                </button>
-                <button
-                  id="confirm-delete-account-btn"
-                  type="submit"
-                  disabled={deletingAccount || !deletePassword}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#B91C1C] px-5 py-2 text-xs font-extrabold text-white transition-colors hover:bg-[#991B1B] disabled:opacity-50 cursor-pointer"
-                >
-                  {deletingAccount && (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                  )}
-                  <span>מחק חשבון לצמיתות</span>
-                </button>
-              </div>
-            </form>
+            <div className="space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
+              <p className="text-xs leading-relaxed text-[#525266]">
+                פעולה זו תמחק לצמיתות את חשבונך ({student.email}), את בקשות הביקוש
+                ואת כל שוברי ההטבה המשויכים אליו. הזינו את הסיסמה הנוכחית שלכם כדי
+                לאשר.
+              </p>
+              <form onSubmit={handleDeleteOwnAccount} className="space-y-4">
+                <div>
+                  <label
+                    htmlFor="delete-account-password"
+                    className="mb-1 block text-xs font-bold text-[#0F0F17]"
+                  >
+                    סיסמה נוכחית לאימות
+                  </label>
+                  <input
+                    id="delete-account-password"
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    value={deletePassword}
+                    onChange={(e) => setDeletePassword(e.target.value)}
+                    className="sp-input"
+                  />
+                </div>
+                <div className="sp-safe-bottom flex flex-wrap justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={deletingAccount}
+                    onClick={() => {
+                      setDeleteModalOpen(false);
+                      setDeletePassword('');
+                    }}
+                    className="sp-btn-secondary min-h-[44px] px-4 py-2 text-xs cursor-pointer"
+                  >
+                    ביטול
+                  </button>
+                  <button
+                    id="confirm-delete-account-btn"
+                    type="submit"
+                    disabled={deletingAccount || !deletePassword}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#B91C1C] px-5 py-2 text-xs font-extrabold text-white transition-colors hover:bg-[#991B1B] disabled:opacity-50 cursor-pointer"
+                  >
+                    {deletingAccount && (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    )}
+                    <span>מחק חשבון לצמיתות</span>
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
         </div>
       )}

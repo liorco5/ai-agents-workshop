@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   BarChart3,
   Calendar,
@@ -16,6 +16,7 @@ import {
   Plus,
   QrCode,
   Save,
+  Shield,
   ShoppingBag,
   Trash2,
   Users,
@@ -32,8 +33,10 @@ import {
   deleteEvent,
   downloadCsvExport,
   fetchUnionStats,
+  getCampus,
   listAnnouncements,
   listBenefits,
+  listCampuses,
   listEvents,
   listRedemptions,
   updateAnnouncement,
@@ -51,6 +54,7 @@ import {
   PortalLayout,
   type SidebarNavItem,
 } from '../components/layout/PortalLayout';
+import { SuperAdminCampusRibbon } from '../components/layout/SuperAdminCampusRibbon';
 import { VoucherStatusBadge } from '../components/portal/DigitalVoucherModal';
 import { QrCameraScanner } from '../components/portal/QrCameraScanner';
 import { useAuth } from '../context/authContextStore';
@@ -59,6 +63,7 @@ import type {
   Announcement,
   Benefit,
   Campaign,
+  Campus,
   CampusEvent,
   UnionStats,
   VoucherRedemption,
@@ -89,6 +94,24 @@ export function UnionCmsPage() {
   const toast = useToast();
   const navigate = useNavigate();
   const { section } = useParams<{ section?: string }>();
+  const [searchParams] = useSearchParams();
+
+  const isSuperAdmin = student?.role === 'super_admin';
+  const rawCampusParam = isSuperAdmin ? searchParams.get('campus_id') : null;
+  const parsedCampusParam =
+    rawCampusParam && /^\d+$/.test(rawCampusParam)
+      ? Number(rawCampusParam)
+      : null;
+
+  const [inspectedCampus, setInspectedCampus] = useState<Campus | null>(null);
+  const [fallbackCampusId, setFallbackCampusId] = useState<number | null>(null);
+
+  const campusId: number | undefined = isSuperAdmin
+    ? (parsedCampusParam ??
+      student?.campus_id ??
+      fallbackCampusId ??
+      undefined)
+    : (student?.campus_id ?? undefined);
 
   const activeTab: UnionSection =
     section && VALID_SECTIONS.has(section as UnionSection)
@@ -96,7 +119,12 @@ export function UnionCmsPage() {
       : 'overview';
 
   const setActiveTab = (next: UnionSection) => {
-    navigate(next === 'overview' ? '/union' : `/union/${next}`);
+    const base = next === 'overview' ? '/union' : `/union/${next}`;
+    if (isSuperAdmin && campusId) {
+      navigate(`${base}?campus_id=${campusId}`);
+    } else {
+      navigate(base);
+    }
   };
 
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
@@ -154,8 +182,47 @@ export function UnionCmsPage() {
   const [verifyCode, setVerifyCode] = useState('');
   const [verifyResult, setVerifyResult] = useState<VoucherVerifyResponse | null>(null);
 
-  const campus = student?.campus_info;
-  const campusId = student?.campus_id ?? undefined;
+  // Resolve target campus for super_admin if no campus_id is attached to account or URL
+  useEffect(() => {
+    if (!isSuperAdmin || parsedCampusParam || student?.campus_id) return;
+    let active = true;
+    listCampuses(true)
+      .then((list) => {
+        if (!active || list.length === 0) return;
+        const firstActive = list.find((c) => c.is_active) ?? list[0];
+        setFallbackCampusId(firstActive.id);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isSuperAdmin, parsedCampusParam, student?.campus_id]);
+
+  // Fetch inspected campus metadata whenever super_admin switches target campus
+  useEffect(() => {
+    if (!isSuperAdmin || !campusId) return;
+    let active = true;
+    getCampus(campusId)
+      .then((c) => {
+        if (!active) return;
+        setInspectedCampus(c);
+        setBannerTitleDraft(null);
+        setBannerSubtitleDraft(null);
+        setBannerImageDraft(null);
+        setVerifyResult(null);
+      })
+      .catch(() => {
+        if (active) toast.error('הקמפוס המבוקש לא נמצא');
+      });
+    return () => {
+      active = false;
+    };
+  }, [isSuperAdmin, campusId, toast]);
+
+  const campus =
+    isSuperAdmin && inspectedCampus && inspectedCampus.id === campusId
+      ? inspectedCampus
+      : (student?.campus_info ?? null);
   const primaryColor = campus?.primary_color || '#6C3DFF';
   const secondaryColor = campus?.secondary_color || '#A855F7';
 
@@ -172,7 +239,7 @@ export function UnionCmsPage() {
       listEvents(campusId),
       listBenefits(campusId, true),
       listCampaigns(),
-      listRedemptions(),
+      listRedemptions({ campus_id: campusId }),
       fetchUnionStats(campusId),
     ])
       .then(([ann, ev, ben, camp, red, stats]) => {
@@ -307,11 +374,17 @@ export function UnionCmsPage() {
     if (!campusId) return;
     setIsSaving(true);
     try {
-      await updateCampus(campusId, {
+      const updated = await updateCampus(campusId, {
         banner_title: bannerTitle,
         banner_subtitle: bannerSubtitle,
         banner_image_url: bannerImageUrl || null,
       });
+      if (isSuperAdmin) {
+        setInspectedCampus(updated);
+      }
+      setBannerTitleDraft(null);
+      setBannerSubtitleDraft(null);
+      setBannerImageDraft(null);
       await refreshProfile();
       toast.success('באנר הקמפוס עודכן בהצלחה');
     } catch (err) {
@@ -437,7 +510,7 @@ export function UnionCmsPage() {
       const payload = rawCode.startsWith('SPV1.')
         ? { qr_token: rawCode, mark_redeemed: markRedeemed }
         : { order_code: rawCode.toUpperCase(), mark_redeemed: markRedeemed };
-      const res = await verifyVoucher(payload);
+      const res = await verifyVoucher(payload, campusId);
       setVerifyResult(res);
       if (res.valid) {
         toast.success(res.message);
@@ -458,38 +531,65 @@ export function UnionCmsPage() {
 
   const handleExportCsv = async (kind: 'campaigns' | 'redemptions') => {
     try {
-      await downloadCsvExport(kind);
+      await downloadCsvExport(kind, campusId);
       toast.success('קובץ ה-CSV הורד בהצלחה (מוכן לפתיחה ב-Excel)');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'שגיאה בייצוא הנתונים');
     }
   };
 
+  const campusDisplayName = campus?.name || student.campus;
+
   return (
     <PortalLayout
       workspaceLabel="מערכת ניהול אגודה"
-      roleLabel="מנהל אגודה"
+      roleLabel={isSuperAdmin ? 'מנהל מערכת' : 'מנהל אגודה'}
       navItems={navItems}
       activeNavId={activeTab}
       onSelectNav={(id) => setActiveTab(id as UnionSection)}
-      managementSwitch={{
-        label: 'תצוגת פורטל סטודנט',
-        description: 'צפייה כחבר קמפוס',
-        to: '/portal',
-        icon: <Home className="h-4 w-4" />,
-      }}
+      topBanner={
+        isSuperAdmin ? (
+          <SuperAdminCampusRibbon
+            mode="union"
+            activeCampusId={campusId ?? null}
+            activeCampus={campus}
+            onSelectCampus={(id) =>
+              navigate(
+                `${activeTab === 'overview' ? '/union' : `/union/${activeTab}`}?campus_id=${id}`,
+              )
+            }
+          />
+        ) : undefined
+      }
+      managementSwitch={
+        isSuperAdmin
+          ? {
+              label: 'קונסולת ניהול מערכת',
+              description: 'חזרה לניהול כלל המוסדות',
+              to: '/admin/campuses',
+              icon: <Shield className="h-4 w-4" />,
+            }
+          : {
+              label: 'תצוגת פורטל סטודנט',
+              description: 'צפייה כחבר קמפוס',
+              to: '/portal',
+              icon: <Home className="h-4 w-4" />,
+            }
+      }
       topBarContent={
         <div className="flex items-center justify-between gap-3">
-          <div>
-            <h1 className="text-lg font-black text-[#0F0F17] sm:text-xl">
-              ניהול אגודת הסטודנטים — {student.campus}
+          <div className="min-w-0">
+            <h1 className="truncate text-base font-black text-[#0F0F17] sm:text-xl">
+              ניהול אגודת הסטודנטים — {campusDisplayName}
             </h1>
-            <p className="text-xs text-[#525266]">
-              ניהול מלא ומאובטח של תוכן הקמפוס שלך בלבד
+            <p className="truncate text-xs text-[#525266]">
+              {isSuperAdmin
+                ? 'עריכה ישירה של תכני הקמפוס הנבחר בהרשאת מנהל מערכת'
+                : 'ניהול מלא ומאובטח של תוכן הקמפוס שלך בלבד'}
             </p>
           </div>
           <span
-            className="hidden rounded-full px-3.5 py-1 text-xs font-extrabold text-white sm:inline-block"
+            className="hidden shrink-0 rounded-full px-3.5 py-1 text-xs font-extrabold text-white sm:inline-block"
             style={{ backgroundColor: primaryColor }}
           >
             {campus?.code?.toUpperCase() || 'CAMPUS'}
@@ -1225,13 +1325,13 @@ export function UnionCmsPage() {
             {/* CAMPUS QR VERIFICATION PANEL */}
             {activeTab === 'verify' && (
               <div className="space-y-6">
-                <div className="sp-card space-y-4 p-6">
+                <div className="sp-card space-y-4 p-5 sm:p-6">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <div className="flex items-center gap-2">
-                        <QrCode className="h-5 w-5 text-[#6C3DFF]" />
+                        <QrCode className="h-5 w-5 text-[#6C3DFF]" aria-hidden="true" />
                         <h2 className="text-lg font-black text-[#0F0F17]">
-                          אימות ומימוש שוברי QR — {student.campus}
+                          אימות ומימוש שוברי QR — {campusDisplayName}
                         </h2>
                       </div>
                       <p className="mt-1 text-xs text-[#525266]">
@@ -1249,35 +1349,39 @@ export function UnionCmsPage() {
                     }}
                   />
 
-                  <div className="flex flex-wrap gap-2.5 pt-1">
+                  <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:flex-wrap sm:items-center">
                     <input
                       id="union-verify-input"
                       dir="ltr"
+                      aria-label="קוד הזמנה או טוקן QR"
                       value={verifyCode}
                       onChange={(e) => setVerifyCode(e.target.value)}
                       placeholder="SP-XXXX-XX or SPV1...."
-                      className="sp-input max-w-sm text-left font-mono"
+                      className="sp-input text-left font-mono sm:max-w-sm"
                     />
-                    <button
-                      type="button"
-                      disabled={isSaving}
-                      onClick={() => void handleVerifyVoucher(false)}
-                      className="sp-btn-secondary px-4 py-2.5 text-xs cursor-pointer"
-                    >
-                      בדיקת תוקף
-                    </button>
-                    <button
-                      id="union-redeem-btn"
-                      type="button"
-                      disabled={isSaving}
-                      onClick={() => void handleVerifyVoucher(true)}
-                      className="sp-btn-primary px-5 py-2.5 text-xs cursor-pointer"
-                    >
-                      אמת וסמן כמומש
-                    </button>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={isSaving}
+                        onClick={() => void handleVerifyVoucher(false)}
+                        className="sp-btn-secondary min-h-[44px] flex-1 px-4 py-2.5 text-xs sm:flex-none cursor-pointer"
+                      >
+                        בדיקת תוקף
+                      </button>
+                      <button
+                        id="union-redeem-btn"
+                        type="button"
+                        disabled={isSaving}
+                        onClick={() => void handleVerifyVoucher(true)}
+                        className="sp-btn-primary min-h-[44px] flex-1 px-5 py-2.5 text-xs sm:flex-none cursor-pointer"
+                      >
+                        אמת וסמן כמומש
+                      </button>
+                    </div>
                   </div>
                   {verifyResult && (
                     <div
+                      role="status"
                       className={`rounded-2xl border p-4 text-sm font-bold ${
                         verifyResult.valid
                           ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
@@ -1298,9 +1402,9 @@ export function UnionCmsPage() {
                   )}
                 </div>
 
-                {/* Recent Campus Vouchers Table */}
+                {/* Recent Campus Vouchers (Desktop Table + Mobile Cards) */}
                 <div className="sp-card overflow-hidden">
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAE6DF] px-6 py-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAE6DF] px-5 py-4 sm:px-6">
                     <h3 className="text-base font-black text-[#0F0F17]">
                       שוברי הקמפוס ({redemptions.length})
                     </h3>
@@ -1308,47 +1412,68 @@ export function UnionCmsPage() {
                       id="union-export-redemptions-csv"
                       type="button"
                       onClick={() => void handleExportCsv('redemptions')}
-                      className="sp-btn-secondary inline-flex items-center gap-2 px-4 py-2 text-xs cursor-pointer"
+                      className="sp-btn-secondary inline-flex min-h-[44px] items-center gap-2 px-4 py-2 text-xs cursor-pointer"
                     >
-                      <Download className="h-4 w-4 text-[#6C3DFF]" />
+                      <Download className="h-4 w-4 text-[#6C3DFF]" aria-hidden="true" />
                       <span>ייצוא יומן שוברים (CSV)</span>
                     </button>
                   </div>
                   {redemptions.length === 0 ? (
-                    <div className="p-8 text-center text-sm text-slate-500">
+                    <div className="p-8 text-center text-sm text-[#525266]">
                       עדיין לא הוזמנו שוברים בקמפוס זה.
                     </div>
                   ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-right text-sm">
-                        <thead className="bg-[#F8F6F3] text-xs font-extrabold text-slate-500">
-                          <tr>
-                            <th className="px-5 py-3">קוד הזמנה</th>
-                            <th className="px-5 py-3">סטודנט</th>
-                            <th className="px-5 py-3">הטבה</th>
-                            <th className="px-5 py-3">סטטוס</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#EAE6DF]">
-                          {redemptions.map((r) => (
-                            <tr key={r.id}>
-                              <td dir="ltr" className="px-5 py-3 text-right font-mono text-xs font-black">
+                    <>
+                      {/* Mobile Cards */}
+                      <div className="divide-y divide-[#EAE6DF] md:hidden">
+                        {redemptions.map((r) => (
+                          <article key={r.id} className="space-y-2 p-4">
+                            <div className="flex items-center justify-between gap-2">
+                              <span dir="ltr" className="font-mono text-xs font-black text-[#0F0F17]">
                                 {r.order_code}
-                              </td>
-                              <td className="px-5 py-3 font-bold text-[#0F0F17]">
-                                {r.student_name}
-                              </td>
-                              <td className="px-5 py-3 text-xs text-slate-600">
-                                {r.benefit_title}
-                              </td>
-                              <td className="px-5 py-3">
-                                <VoucherStatusBadge status={r.status} />
-                              </td>
+                              </span>
+                              <VoucherStatusBadge status={r.status} />
+                            </div>
+                            <p className="text-sm font-extrabold text-[#0F0F17]">
+                              {r.student_name}
+                            </p>
+                            <p className="text-xs text-[#525266]">{r.benefit_title}</p>
+                          </article>
+                        ))}
+                      </div>
+
+                      {/* Desktop Table */}
+                      <div className="hidden overflow-x-auto md:block">
+                        <table className="w-full text-right text-sm">
+                          <thead className="bg-[#F8F6F3] text-xs font-extrabold text-[#525266]">
+                            <tr>
+                              <th className="px-5 py-3">קוד הזמנה</th>
+                              <th className="px-5 py-3">סטודנט</th>
+                              <th className="px-5 py-3">הטבה</th>
+                              <th className="px-5 py-3">סטטוס</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                          </thead>
+                          <tbody className="divide-y divide-[#EAE6DF]">
+                            {redemptions.map((r) => (
+                              <tr key={r.id}>
+                                <td dir="ltr" className="px-5 py-3 text-right font-mono text-xs font-black">
+                                  {r.order_code}
+                                </td>
+                                <td className="px-5 py-3 font-bold text-[#0F0F17]">
+                                  {r.student_name}
+                                </td>
+                                <td className="px-5 py-3 text-xs text-[#525266]">
+                                  {r.benefit_title}
+                                </td>
+                                <td className="px-5 py-3">
+                                  <VoucherStatusBadge status={r.status} />
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
                   )}
                 </div>
               </div>

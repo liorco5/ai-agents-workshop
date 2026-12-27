@@ -274,6 +274,74 @@ def admin_reset_user_password(
     )
 
 
+def purge_users_and_dependencies(db: Session, user_ids: list[int]) -> None:
+    """Safely nullify/delete all dependent FK rows across all tables before deleting users.
+
+    Guarantees clean transactional deletion on PostgreSQL even for legacy tables
+    without ON DELETE CASCADE / SET NULL constraints.
+    """
+    if not user_ids:
+        return
+
+    from sqlalchemy import delete, update
+    from app.models.agent import AgentProposal, AgentRun
+    from app.models.announcement import Announcement
+    from app.models.audit_log import AuditLog
+    from app.models.benefit import VoucherRedemption
+    from app.models.demand_request import DemandRequest
+    from app.models.media import MediaAsset
+    from app.models.site_config import SiteConfig
+
+    # Nullify nullable actor/author/reviewer/uploader references
+    db.execute(
+        update(Announcement)
+        .where(Announcement.author_id.in_(user_ids))
+        .values(author_id=None)
+    )
+    db.execute(
+        update(VoucherRedemption)
+        .where(VoucherRedemption.redeemed_by_id.in_(user_ids))
+        .values(redeemed_by_id=None)
+    )
+    db.execute(
+        update(AuditLog)
+        .where(AuditLog.actor_id.in_(user_ids))
+        .values(actor_id=None)
+    )
+    db.execute(
+        update(MediaAsset)
+        .where(MediaAsset.uploaded_by_id.in_(user_ids))
+        .values(uploaded_by_id=None)
+    )
+    db.execute(
+        update(SiteConfig)
+        .where(SiteConfig.updated_by_id.in_(user_ids))
+        .values(updated_by_id=None)
+    )
+    db.execute(
+        update(AgentRun)
+        .where(AgentRun.triggered_by_id.in_(user_ids))
+        .values(triggered_by_id=None)
+    )
+    db.execute(
+        update(AgentProposal)
+        .where(AgentProposal.reviewed_by_id.in_(user_ids))
+        .values(reviewed_by_id=None)
+    )
+
+    # Delete user-owned rows
+    db.execute(
+        delete(DemandRequest).where(DemandRequest.student_id.in_(user_ids))
+    )
+    db.execute(
+        delete(VoucherRedemption).where(VoucherRedemption.user_id.in_(user_ids))
+    )
+
+    # Finally delete the user rows themselves
+    db.execute(delete(Student).where(Student.id.in_(user_ids)))
+    db.flush()
+
+
 def delete_own_account(
     db: Session,
     *,
@@ -305,6 +373,7 @@ def delete_own_account(
 
     user_id = student.id
     user_role = student.role
+    purge_users_and_dependencies(db, [user_id])
     record_audit(
         db,
         actor=None,
@@ -314,7 +383,6 @@ def delete_own_account(
         entity_id=user_id,
         details={"role": user_role, "reason": "israeli_privacy_self_deletion"},
     )
-    db.delete(student)
     db.commit()
     return LogoutResponse(message="החשבון וכל הפרטים האישיים נמחקו בהצלחה")
 

@@ -188,10 +188,50 @@ export function AuthPage({ initialMode }: AuthPageProps) {
   };
 
   return (
-    <div className="grid min-h-screen bg-[#F8F6F3] lg:grid-cols-12">
+    <div className="grid min-h-[100dvh] bg-[#F8F6F3] lg:grid-cols-12">
       {/* Right Side (RTL start): Editorial Unified Form Panel */}
-      <div className="flex flex-col justify-between px-5 py-7 sm:px-10 lg:col-span-6 lg:px-14 xl:px-20">
-        <header className="flex items-center justify-between gap-2">
+      <div className="flex flex-col justify-between lg:col-span-6 lg:px-14 lg:py-7 xl:px-20">
+        {/* Compact Diagonal Branded Mobile Header (< lg) matching Desktop Showcase */}
+        <div
+          className="relative overflow-hidden bg-[var(--sp-dark)] px-5 pb-6 pt-5 text-white lg:hidden"
+          style={{
+            background: `linear-gradient(135deg, ${config.theme.dark_band_color} 0%, ${accentPrimary} 72%, ${accentSecondary} 100%)`,
+          }}
+        >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-10 -left-12 h-28 w-44 -rotate-12 rounded-3xl opacity-20"
+            style={{ backgroundColor: config.theme.accent_color }}
+          />
+          <div className="relative z-10 flex items-center justify-between gap-2">
+            <Link to="/" aria-label="Student Power — חזרה לדף הבית">
+              <BrandLogo size="sm" inverted />
+            </Link>
+            <Link
+              to="/"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-white/12 px-3 py-1.5 text-xs font-extrabold text-white backdrop-blur-xs transition-colors hover:bg-white/20"
+            >
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              <span>דף הבית</span>
+            </Link>
+          </div>
+          <div className="relative z-10 mt-4 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-black leading-snug text-white">
+              {authCopy.showcase_title}
+            </p>
+            {mode === 'register' && activeCampus && (
+              <span
+                className="rounded-full px-3 py-0.5 text-[11px] font-black text-[#0F0F17]"
+                style={{ backgroundColor: config.theme.accent_color }}
+              >
+                {activeCampus.name}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Desktop Top Header (lg+) */}
+        <header className="hidden items-center justify-between gap-2 lg:flex">
           <Link to="/" aria-label="Student Power — חזרה לדף הבית">
             <BrandLogo size="sm" />
           </Link>
@@ -207,7 +247,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
         <main
           id="main-content"
           tabIndex={-1}
-          className="mx-auto my-8 w-full max-w-md focus:outline-none"
+          className="mx-auto my-6 w-full max-w-md px-5 focus:outline-none sm:px-10 lg:my-8 lg:px-0"
         >
         <motion.div
           key={mode}
@@ -579,8 +619,8 @@ export function AuthPage({ initialMode }: AuthPageProps) {
         </motion.div>
         </main>
 
-        <footer className="flex flex-wrap items-center justify-center gap-4 text-xs font-medium text-[#525266]">
-          <span>Student Power • המכללה האקדמית תל אביב-יפו</span>
+        <footer className="flex flex-wrap items-center justify-center gap-4 px-5 py-6 text-xs font-medium text-[#525266] sp-safe-bottom lg:px-0 lg:py-0">
+          <span>Student Power • פלטפורמת הסטודנטים בישראל</span>
           <Link to="/terms" className="hover:text-[#5B2EE6] hover:underline">
             תקנון
           </Link>
@@ -627,7 +667,9 @@ export function AuthPage({ initialMode }: AuthPageProps) {
             className="rounded-full px-3.5 py-1 text-xs font-black text-[#0F0F17]"
             style={{ backgroundColor: config.theme.accent_color }}
           >
-            {activeCampus?.name || DEFAULT_LAUNCH_CAMPUS_NAME}
+            {mode === 'register' && activeCampus
+              ? activeCampus.name
+              : 'קהילת הסטודנטים בישראל'}
           </span>
         </div>
 
@@ -637,8 +679,8 @@ export function AuthPage({ initialMode }: AuthPageProps) {
               className="inline-flex items-center gap-1.5 text-xs font-extrabold tracking-wider"
               style={{ color: config.theme.accent_color }}
             >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>כוח הקנייה הקבוצתי של הקמפוס</span>
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>כוח הקנייה הקבוצתי של הסטודנטים</span>
             </p>
             <h2 className="text-4xl font-black leading-[1.1] tracking-tight">
               {authCopy.showcase_title}
@@ -653,6 +695,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
               <UserCheck
                 className="mt-0.5 h-5 w-5 shrink-0"
                 style={{ color: config.theme.accent_color }}
+                aria-hidden="true"
               />
               <div>
                 <p className="text-sm font-extrabold text-white">
@@ -667,6 +710,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
               <ShieldCheck
                 className="mt-0.5 h-5 w-5 shrink-0"
                 style={{ color: config.theme.accent_color }}
+                aria-hidden="true"
               />
               <div>
                 <p className="text-sm font-extrabold text-white">
@@ -682,7 +726,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
         </div>
 
         <p className="relative z-10 text-xs font-semibold text-white/70">
-          Student Power • המכללה האקדמית תל אביב-יפו
+          Student Power • פלטפורמת הסטודנטים ואגודות הסטודנטים בישראל
         </p>
       </div>
     </div>

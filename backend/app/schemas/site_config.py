@@ -10,6 +10,7 @@ VALID_SECTION_KEYS = (
     "how_it_works",
     "live_pulse",
     "campus_hub",
+    "active_campuses",
     "faq",
 )
 
@@ -93,25 +94,25 @@ class SiteThemeConfig(BaseModel):
 
 class LandingPageConfig(BaseModel):
     hero_badge: str = Field(
-        default="המכללה האקדמית תל אביב-יפו • פתוח לסטודנטים",
+        default="פלטפורמת הסטודנטים ואגודות הסטודנטים בישראל",
         max_length=140,
     )
     hero_title: str = Field(
-        default="הכוח הקבוצתי של הסטודנטים באקדמית ת״א-יפו.",
+        default="הכוח הקבוצתי של הסטודנטים.",
         max_length=220,
     )
     hero_subtitle: str = Field(
         default=(
-            "הטבות בלעדיות ביפו, רכישות קבוצתיות חכמות בלי התחייבות מראש, "
-            "וכל הודעות ואירועי האגודה במקום אחד — בנוי במיוחד לקמפוס שלנו."
+            "הטבות בלעדיות בקמפוס ובארץ, רכישות קבוצתיות חכמות בלי התחייבות מראש, "
+            "וכל הודעות ואירועי אגודת הסטודנטים במקום אחד — מותאם אישית למוסד הלימודים שלך."
         ),
         max_length=600,
     )
     primary_cta_label: str = Field(default="הצטרפו חינם עכשיו", max_length=80)
-    secondary_cta_label: str = Field(default="מה קורה בקמפוס", max_length=80)
+    secondary_cta_label: str = Field(default="מה קורה בקמפוסים", max_length=80)
     hero_image_url: str = Field(default="", max_length=1200)
     hero_image_alt: str = Field(
-        default="סטודנטים בקמפוס המכללה האקדמית תל אביב-יפו",
+        default="סטודנטים בקהילת הקמפוסים של Student Power בישראל",
         max_length=200,
     )
 
@@ -119,11 +120,12 @@ class LandingPageConfig(BaseModel):
     @classmethod
     def _check_hero_url(cls, value: str) -> str:
         return validate_safe_url(value)
+
     marquee_items: list[str] = Field(
         default_factory=lambda: [
-            "המכללה האקדמית תל אביב-יפו",
+            "הכוח הקבוצתי של הסטודנטים בישראל",
             "כוח קנייה קבוצתי ללא התחייבות",
-            "הטבות בלעדיות לסטודנטים",
+            "הטבות בלעדיות בקמפוס ובארץ",
             "לוח הודעות ואירועי האגודה",
             "0 ₪ עלות הצטרפות",
         ],
@@ -138,10 +140,10 @@ class LandingPageConfig(BaseModel):
         default_factory=lambda: [
             HowItWorksStepConfig(
                 kicker="פתיחת חשבון מהירה",
-                title="נרשמים חינם כסטודנטים במכללה",
+                title="בוחרים מוסד לימודים ונרשמים חינם",
                 body=(
-                    "פותחים חשבון תוך חצי דקה עם שיוך מיידי לקמפוס המכללה "
-                    "האקדמית תל אביב-יפו — בלי כרטיס אשראי ובלי התחייבות."
+                    "פותחים חשבון תוך חצי דקה, בוחרים את המוסד האקדמי שלכם "
+                    "ומקבלים פורטל מותאם אישית לקמפוס — בלי כרטיס אשראי ובלי התחייבות."
                 ),
             ),
             HowItWorksStepConfig(
@@ -149,7 +151,7 @@ class LandingPageConfig(BaseModel):
                 title="מצטרפים לרכישות קבוצתיות או בוחרים הטבות בלעדיות",
                 body=(
                     "מביעים עניין בקליק בקמפיינים שמעניינים אתכם, או מזמינים "
-                    "שוברי הטבה ישירים לבתי עסק אהובים באזור הקמפוס."
+                    "שוברי הטבה ישירים לבתי עסק בקמפוס וברשתות ארציות."
                 ),
             ),
             HowItWorksStepConfig(
@@ -163,20 +165,20 @@ class LandingPageConfig(BaseModel):
         ],
         max_length=8,
     )
-    live_pulse_badge: str = Field(default="מה קורה עכשיו בקמפוס", max_length=100)
+    live_pulse_badge: str = Field(default="מה קורה עכשיו בפלטפורמה", max_length=100)
     live_pulse_title: str = Field(
-        default="קמפיינים והטבות חיות מהמכללה.",
+        default="קמפיינים והטבות חיות מהקמפוסים.",
         max_length=200,
     )
     live_pulse_subtitle: str = Field(
         default=(
-            "נתונים אמיתיים בזמן אמת ישירות ממסד הנתונים של הקמפוס — "
-            "נכנסים לפורטל כדי להצטרף לקמפיין או לממש הטבה."
+            "נתונים אמיתיים בזמן אמת ישירות ממסד הנתונים של הפלטפורמה — "
+            "נכנסים לפורטל האישי כדי להצטרף לקמפיין או לממש הטבה."
         ),
         max_length=400,
     )
     campus_hub_kicker: str = Field(
-        default="הכול במרכז אחד לסטודנטים של המכללה",
+        default="פלטפורמה אחת לכל מוסד אקדמי",
         max_length=120,
     )
     campus_hub_title: str = Field(
@@ -190,7 +192,7 @@ class LandingPageConfig(BaseModel):
                 title="לוח הודעות האגודה",
                 description=(
                     "הודעות נעוצות, מלגות, שינויים בקמפוס ועדכונים חשובים "
-                    "מאגודת הסטודנטים ישירות בפיד נקי אחד."
+                    "מאגודת הסטודנטים שלכם ישירות בפיד נקי אחד."
                 ),
             ),
             CampusHubRowConfig(
@@ -202,23 +204,38 @@ class LandingPageConfig(BaseModel):
                 ),
             ),
             CampusHubRowConfig(
-                tag="מימוש בקמפוס",
+                tag="מימוש בקמפוס ובארץ",
                 title="הטבות שוטפות לסטודנטים",
                 description=(
-                    "הנחות קבועות ומתחלפות בבתי קפה, אוכל, כושר ופנאי סביב "
-                    "המכללה — מנוהלות ומעודכנות ישירות בפורטל."
+                    "הנחות קבועות ומתחלפות בבתי קפה, אוכל, כושר, ציוד ופנאי — "
+                    "מקומיות לקמפוס שלך וארציות לכל הסטודנטים."
                 ),
             ),
             CampusHubRowConfig(
                 tag="חיי קמפוס",
                 title="אירועים בקמפוס",
                 description=(
-                    "ימי סטודנט, סדנאות קריירה, הקרנות ומפגשים חברתיים במכללה "
-                    "האקדמית תל אביב-יפו — עם כל התאריכים והמיקומים."
+                    "ימי סטודנט, סדנאות קריירה, הקרנות ומפגשים חברתיים "
+                    "במוסד הלימודים שלך — עם כל התאריכים והמיקומים."
                 ),
             ),
         ],
         max_length=8,
+    )
+    active_campuses_kicker: str = Field(
+        default="מוסדות אקדמיים מחוברים",
+        max_length=120,
+    )
+    active_campuses_title: str = Field(
+        default="הקמפוסים הפעילים בפלטפורמה",
+        max_length=200,
+    )
+    active_campuses_subtitle: str = Field(
+        default=(
+            "לכל קמפוס מיתוג ייחודי, לוח הודעות רשמי של אגודת הסטודנטים, "
+            "אירועים מקומיים והטבות מותאמות."
+        ),
+        max_length=400,
     )
     faq_kicker: str = Field(default="שאלות נפוצות", max_length=80)
     faq_title: str = Field(
@@ -238,9 +255,9 @@ class LandingPageConfig(BaseModel):
             FaqItemConfig(
                 question="למי מיועדת הפלטפורמה?",
                 answer=(
-                    "Student Power מושקת עבור הסטודנטים והסטודנטיות של המכללה "
-                    "האקדמית תל אביב-יפו, ומרכזת במקום אחד את ההטבות, הרכישות "
-                    "הקבוצתיות, לוח ההודעות והאירועים של הקמפוס."
+                    "Student Power מיועדת לסטודנטים, סטודנטיות ואגודות סטודנטים "
+                    "במוסדות אקדמיים בישראל, ומרכזת עבור כל קמפוס את ההטבות, "
+                    "הרכישות הקבוצתיות, לוח ההודעות והאירועים במקום אחד."
                 ),
             ),
             FaqItemConfig(
@@ -262,23 +279,23 @@ class LandingPageConfig(BaseModel):
         max_length=15,
     )
     closing_badge: str = Field(
-        default="המכללה האקדמית תל אביב-יפו",
+        default="Student Power • קהילת הסטודנטים בישראל",
         max_length=120,
     )
     closing_title: str = Field(
-        default="מוכנים להרגיש מה קורה כשקמפוס שלם קונה ביחד?",
+        default="מוכנים להרגיש מה קורה כשסטודנטים מתאגדים ביחד?",
         max_length=220,
     )
     closing_subtitle: str = Field(
         default=(
-            "הצטרפו חינם לפורטל הסטודנטים, התעדכנו באירועי האגודה והשפיעו "
-            "על העסקאות הקבוצתיות הבאות ביפו."
+            "הצטרפו חינם לפורטל הקמפוס שלכם, התעדכנו באירועי האגודה והשפיעו "
+            "על העסקאות הקבוצתיות הבאות."
         ),
         max_length=400,
     )
     closing_cta_label: str = Field(default="פתיחת חשבון חינם עכשיו", max_length=80)
     footer_tagline: str = Field(
-        default="המכללה האקדמית תל אביב-יפו • הבעת עניין אינה התחייבות לרכישה",
+        default="פלטפורמת כוח הקנייה והטבות הסטודנטים בישראל • הבעת עניין אינה התחייבות לרכישה",
         max_length=200,
     )
 
@@ -286,12 +303,12 @@ class LandingPageConfig(BaseModel):
 class AuthPageConfig(BaseModel):
     login_headline: str = Field(default="כניסה לחשבון שלך", max_length=140)
     login_subtitle: str = Field(
-        default="הזינו אימייל וסיסמה ותועברו אוטומטית לפורטל האישי.",
+        default="הזינו אימייל וסיסמה ותועברו אוטומטית לפורטל הקמפוס האישי.",
         max_length=300,
     )
     register_headline: str = Field(default="הצטרפות ל-Student Power", max_length=140)
     register_subtitle: str = Field(
-        default="הרשמה קצרה וחינמית לסטודנטים של המכללה האקדמית תל אביב-יפו.",
+        default="הרשמה קצרה וחינמית לסטודנטים במוסדות האקדמיים הפעילים בפלטפורמה.",
         max_length=300,
     )
     showcase_title: str = Field(
@@ -300,14 +317,14 @@ class AuthPageConfig(BaseModel):
     )
     showcase_subtitle: str = Field(
         default=(
-            "הטבות בלעדיות ביפו, רכישות קבוצתיות ללא התחייבות, אירועי אגודה "
-            "ועדכונים חיים — ישירות מהקמפוס."
+            "הטבות בלעדיות בקמפוס ובארץ, רכישות קבוצתיות ללא התחייבות, אירועי אגודה "
+            "ועדכונים חיים — מותאם למוסד הלימודים שלך."
         ),
         max_length=400,
     )
     showcase_image_url: str = Field(default="", max_length=1200)
     showcase_image_alt: str = Field(
-        default="סטודנטים בקהילת המכללה האקדמית תל אביב-יפו",
+        default="קהילת הסטודנטים של Student Power",
         max_length=200,
     )
 
@@ -353,7 +370,7 @@ class LegalPagesConfig(BaseModel):
     )
     terms_intro: str = Field(
         default=(
-            "השימוש באתר, בפורטל הסטודנטים של המכללה האקדמית תל אביב-יפו, "
+            "השימוש באתר, בפורטל הסטודנטים של המוסדות האקדמיים המחוברים לפלטפורמה, "
             "בשוברי ההטבות ובמנגנון הבעת העניין לרכישות קבוצתיות כפוף "
             "לתנאים המפורטים להלן."
         ),
@@ -492,7 +509,7 @@ class AccessibilityPageConfig(BaseModel):
     statement_notes: str = Field(
         default=(
             "אנו ממשיכים לפעול לשיפור מתמיד של נגישות האתר והשירותים הדיגיטליים "
-            "עבור כלל הסטודנטים והסטודנטיות במכללה האקדמית תל אביב-יפו."
+            "עבור כלל הסטודנטים והסטודנטיות במוסדות האקדמיים בישראל."
         ),
         max_length=1200,
     )

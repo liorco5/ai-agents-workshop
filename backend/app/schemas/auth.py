@@ -96,6 +96,21 @@ class LogoutResponse(BaseModel):
     message: str
 
 
+class UserDeleteResponse(BaseModel):
+    deleted: bool = True
+    user_id: int
+
+
+class BulkDeleteUsersRequest(BaseModel):
+    user_ids: list[int] = Field(..., min_length=1, max_length=100)
+
+
+class BulkDeleteUsersResponse(BaseModel):
+    deleted_ids: list[int]
+    deleted_count: int
+    skipped_ids: list[int]
+
+
 class CampusStatsItem(BaseModel):
     campus_id: int
     campus_name: str

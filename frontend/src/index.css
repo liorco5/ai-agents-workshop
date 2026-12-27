@@ -35,7 +35,7 @@
   body {
     background-color: var(--sp-canvas);
     color: #0f0f17;
-    min-height: 100vh;
+    min-height: 100dvh;
     overflow-x: clip;
   }
 
@@ -47,24 +47,45 @@
     font-family: inherit;
   }
 
+  /* Prevent iOS Safari auto-zoom on form field focus on mobile viewports (< md) */
+  @media (max-width: 767px) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]),
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
+  }
+
   :focus-visible {
     outline: 3px solid var(--sp-primary);
     outline-offset: 3px;
   }
 }
 
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.sp-safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+}
+
 @layer components {
   /* Fluid oversized editorial display typography */
   .sp-display-hero {
-    font-size: clamp(2.6rem, 6vw, 5.2rem);
-    line-height: 0.98;
-    letter-spacing: -0.032em;
+    font-size: clamp(2.25rem, 6vw, 5.2rem);
+    line-height: 1.02;
+    letter-spacing: -0.03em;
     font-weight: 900;
   }
 
   .sp-display-section {
-    font-size: clamp(2rem, 4.2vw, 3.5rem);
-    line-height: 1.05;
+    font-size: clamp(1.75rem, 4.2vw, 3.5rem);
+    line-height: 1.06;
     letter-spacing: -0.025em;
     font-weight: 900;
   }
@@ -95,9 +116,15 @@
     border: 1.5px solid #e2ddd4;
     background-color: #ffffff;
     padding: 0.65rem 1rem;
-    font-size: 0.95rem;
+    font-size: 1rem;
     color: #0f0f17;
     transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+
+  @media (min-width: 768px) {
+    .sp-input {
+      font-size: 0.95rem;
+    }
   }
 
   .sp-input:focus {

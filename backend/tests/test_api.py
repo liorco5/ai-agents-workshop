@@ -858,7 +858,8 @@ def test_site_config_cms_public_admin_rbac_and_reset(client: TestClient):
     assert data0["theme"]["canvas_color"] == "#F8F6F3"
     assert data0["theme"]["hero_style"] == "diagonal"
     assert data0["theme"]["show_marquee"] is True
-    assert "המכללה האקדמית תל אביב-יפו" in data0["pages"]["landing"]["hero_badge"]
+    assert "פלטפורמת הסטודנטים" in data0["pages"]["landing"]["hero_badge"]
+    assert "active_campuses" in data0["theme"]["section_order"]
     assert len(data0["pages"]["landing"]["how_it_works_steps"]) >= 3
     assert len(data0["pages"]["legal"]["terms_sections"]) >= 4
 
@@ -940,7 +941,7 @@ def test_site_config_cms_public_admin_rbac_and_reset(client: TestClient):
     assert reset_data["theme"]["primary_color"] == "#6C3DFF"
     assert reset_data["theme"]["hero_style"] == "diagonal"
     assert reset_data["theme"]["show_marquee"] is True
-    assert "אקדמית ת״א-יפו" in reset_data["pages"]["landing"]["hero_title"]
+    assert "הכוח הקבוצתי של הסטודנטים" in reset_data["pages"]["landing"]["hero_title"]
 
     logs = client.get(
         "/api/v1/admin/audit-logs",

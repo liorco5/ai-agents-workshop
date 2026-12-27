@@ -104,7 +104,11 @@ def claim_benefit(
             detail="ההטבה המבוקשת אינה זמינה או לא נמצאה",
         )
 
-    if benefit.campus_id is not None and benefit.campus_id != user.campus_id:
+    if (
+        user.role != UserRole.SUPER_ADMIN.value
+        and benefit.campus_id is not None
+        and benefit.campus_id != user.campus_id
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="הטבה זו זמינה לסטודנטים של קמפוס אחר בלבד",

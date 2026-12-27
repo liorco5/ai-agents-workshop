@@ -479,3 +479,206 @@ def test_israeli_privacy_self_account_deletion(sec_client: TestClient):
     ).json()["items"]
     assert any(item["action"] == "user.self_delete" for item in logs)
     assert all("SecurePass123" not in item["details"] for item in logs)
+
+
+def test_clean_single_user_delete_with_fk_dependencies_and_zero_dummy_seed(
+    sec_client: TestClient,
+):
+    admin = _login(sec_client, "admin@studentpower.co.il", "Admin123456!")
+    # Confirm fresh seed never creates dummy student accounts
+    initial_users = sec_client.get(
+        "/api/v1/users", headers=_auth(admin["access_token"])
+    ).json()
+    assert all(u["role"] == "super_admin" for u in initial_users)
+
+    mta = sec_client.get("/api/v1/campuses").json()[0]
+    user = _register(sec_client, email="fk.cleanup@mta.ac.il", campus_id=mta["id"])
+    user_id = user["student"]["id"]
+
+    # Create dependent rows: demand request, claimed voucher, and authored announcement (briefly union_manager)
+    campaigns = sec_client.get("/api/v1/campaigns").json()["items"]
+    assert (
+        sec_client.post(
+            f"/api/v1/campaigns/{campaigns[0]['id']}/join",
+            headers=_auth(user["access_token"]),
+            json={"max_budget": 99, "notes": "מעוניין"},
+        ).status_code
+        == 201
+    )
+    benefits = sec_client.get("/api/v1/benefits", params={"campus_id": mta["id"]}).json()
+    assert (
+        sec_client.post(
+            f"/api/v1/benefits/{benefits[0]['id']}/claim",
+            headers=_auth(user["access_token"]),
+        ).status_code
+        == 201
+    )
+
+    # Promote temporarily to author an announcement, then delete user via admin endpoint
+    assert (
+        sec_client.patch(
+            f"/api/v1/users/{user_id}/role",
+            headers=_auth(admin["access_token"]),
+            json={"role": "union_manager", "campus_id": mta["id"]},
+        ).status_code
+        == 200
+    )
+    re_login = _login(sec_client, "fk.cleanup@mta.ac.il", "SecurePass123")
+    ann_resp = sec_client.post(
+        "/api/v1/announcements",
+        headers=_auth(re_login["access_token"]),
+        json={"title": "הודעה מאת משתמש שיימחק", "body": "תוכן הודעה לדוגמה", "tag": "עדכון"},
+    )
+    assert ann_resp.status_code == 201
+
+    # Single user delete succeeds cleanly with 200 OK JSON (no empty 204 / no FK IntegrityError)
+    del_resp = sec_client.delete(
+        f"/api/v1/users/{user_id}",
+        headers=_auth(admin["access_token"]),
+    )
+    assert del_resp.status_code == 200, del_resp.text
+    assert del_resp.json() == {"deleted": True, "user_id": user_id}
+
+    # Announcement remains intact with author_id safely nullified
+    anns = sec_client.get("/api/v1/announcements", params={"campus_id": mta["id"]}).json()
+    assert any(a["id"] == ann_resp.json()["id"] for a in anns)
+
+
+def test_bulk_delete_users_rbac_self_skip_and_audit_log(sec_client: TestClient):
+    admin = _login(sec_client, "admin@studentpower.co.il", "Admin123456!")
+    admin_id = admin["student"]["id"]
+    mta = sec_client.get("/api/v1/campuses").json()[0]
+
+    u1 = _register(sec_client, email="bulk1@mta.ac.il", campus_id=mta["id"])
+    u2 = _register(sec_client, email="bulk2@mta.ac.il", campus_id=mta["id"])
+
+    # Non-admin blocked with 403
+    assert (
+        sec_client.post(
+            "/api/v1/users/bulk-delete",
+            headers=_auth(u1["access_token"]),
+            json={"user_ids": [u2["student"]["id"]]},
+        ).status_code
+        == 403
+    )
+
+    # Admin bulk-deletes u1, u2, and includes self -> self skipped, others deleted cleanly
+    bulk_resp = sec_client.post(
+        "/api/v1/users/bulk-delete",
+        headers=_auth(admin["access_token"]),
+        json={"user_ids": [u1["student"]["id"], u2["student"]["id"], admin_id]},
+    )
+    assert bulk_resp.status_code == 200, bulk_resp.text
+    body = bulk_resp.json()
+    assert body["deleted_count"] == 2
+    assert set(body["deleted_ids"]) == {u1["student"]["id"], u2["student"]["id"]}
+    assert admin_id in body["skipped_ids"]
+
+    # Audit log recorded single bulk delete entry
+    logs = sec_client.get(
+        "/api/v1/admin/audit-logs", headers=_auth(admin["access_token"])
+    ).json()["items"]
+    assert any(item["action"] == "user.bulk_delete" for item in logs)
+
+
+def test_super_admin_multi_campus_inspection_and_editing_vs_strict_idor_block(
+    sec_client: TestClient,
+):
+    admin = _login(sec_client, "admin@studentpower.co.il", "Admin123456!")
+    all_campuses = sec_client.get(
+        "/api/v1/campuses",
+        params={"include_inactive": "true"},
+        headers=_auth(admin["access_token"]),
+    ).json()
+    mta = next(c for c in all_campuses if c["code"] == "mta")
+    suspended_tau = next(c for c in all_campuses if c["code"] == "tau")
+    assert suspended_tau["is_active"] is False
+
+    # 1. Super admin inspects & mutates a SUSPENDED campus via X-Campus-Id & ?campus_id
+    stats_tau = sec_client.get(
+        "/api/v1/union/stats",
+        headers={**_auth(admin["access_token"]), "X-Campus-Id": str(suspended_tau["id"])},
+    )
+    assert stats_tau.status_code == 200, stats_tau.text
+    assert stats_tau.json()["campus_id"] == suspended_tau["id"]
+
+    # Super admin edits suspended campus banner and posts announcement + event + benefit
+    banner_upd = sec_client.patch(
+        f"/api/v1/campuses/{suspended_tau['id']}",
+        headers=_auth(admin["access_token"]),
+        json={"banner_title": "באנר הכנה לפני השקה — את״א"},
+    )
+    assert banner_upd.status_code == 200
+    assert banner_upd.json()["banner_title"] == "באנר הכנה לפני השקה — את״א"
+
+    ann_tau = sec_client.post(
+        "/api/v1/announcements",
+        headers={**_auth(admin["access_token"]), "X-Campus-Id": str(suspended_tau["id"])},
+        json={"title": "הודעת הכנה לאת״א", "body": "תוכן הודעה לפני פתיחה", "tag": "הכנה"},
+    )
+    assert ann_tau.status_code == 201
+    assert ann_tau.json()["campus_id"] == suspended_tau["id"]
+
+    # Super admin can read suspended campus announcements using ?campus_id
+    read_tau = sec_client.get(
+        "/api/v1/announcements",
+        params={"campus_id": suspended_tau["id"]},
+        headers=_auth(admin["access_token"]),
+    )
+    assert read_tau.status_code == 200
+    assert any(a["id"] == ann_tau.json()["id"] for a in read_tau.json())
+
+    # 2. Student & union_manager remain strictly blocked (403) from cross-campus X-Campus-Id / ?campus_id
+    student = _register(sec_client, email="idor.student@mta.ac.il", campus_id=mta["id"])
+    union_raw = _register(sec_client, email="idor.union@mta.ac.il", campus_id=mta["id"])
+    assert (
+        sec_client.patch(
+            f"/api/v1/users/{union_raw['student']['id']}/role",
+            headers=_auth(admin["access_token"]),
+            json={"role": "union_manager", "campus_id": mta["id"]},
+        ).status_code
+        == 200
+    )
+    union = _login(sec_client, "idor.union@mta.ac.il", "SecurePass123")
+
+    # Student attempting X-Campus-Id for another campus -> 403
+    assert (
+        sec_client.get(
+            "/api/v1/announcements",
+            headers={**_auth(student["access_token"]), "X-Campus-Id": str(suspended_tau["id"])},
+        ).status_code
+        == 403
+    )
+    assert (
+        sec_client.get(
+            "/api/v1/events",
+            params={"campus_id": suspended_tau["id"]},
+            headers=_auth(student["access_token"]),
+        ).status_code
+        == 403
+    )
+
+    # Union manager attempting X-Campus-Id for another campus -> 403 on stats, reads, writes, exports
+    assert (
+        sec_client.get(
+            "/api/v1/union/stats",
+            headers={**_auth(union["access_token"]), "X-Campus-Id": str(suspended_tau["id"])},
+        ).status_code
+        == 403
+    )
+    assert (
+        sec_client.post(
+            "/api/v1/announcements",
+            headers={**_auth(union["access_token"]), "X-Campus-Id": str(suspended_tau["id"])},
+            json={"title": "ניסיון IDOR", "body": "אמור להיחסם"},
+        ).status_code
+        == 403
+    )
+    assert (
+        sec_client.get(
+            "/api/v1/exports/redemptions.csv",
+            headers={**_auth(union["access_token"]), "X-Campus-Id": str(suspended_tau["id"])},
+        ).status_code
+        == 403
+    )
+

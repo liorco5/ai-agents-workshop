@@ -3,6 +3,7 @@ import type {
   Announcement,
   AuditLogPage,
   Benefit,
+  BulkDeleteUsersResponse,
   Campaign,
   CampaignStatus,
   Campus,
@@ -10,6 +11,7 @@ import type {
   PublicStats,
   Student,
   UnionStats,
+  UserDeleteResponse,
   UserRole,
   VoucherRedemption,
   VoucherStatus,
@@ -21,6 +23,20 @@ import {
   fetchWithColdStartRetry,
   getStoredToken,
 } from './client';
+
+async function safeParseJson(res: Response): Promise<Record<string, unknown> | null> {
+  if (res.status === 204 || res.status === 205) return null;
+  const text = (await res.text()).trim();
+  if (!text) return null;
+  try {
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === 'object'
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 // --- Media Upload ---
 export async function uploadMediaImage(file: File): Promise<string> {
@@ -34,20 +50,24 @@ export async function uploadMediaImage(file: File): Promise<string> {
     body: formData,
   });
 
-  const data = await res.json().catch(() => null);
+  const data = await safeParseJson(res);
   if (!res.ok) {
     throw new Error(
       (data && typeof data.detail === 'string' && data.detail) ||
         'שגיאה בהעלאת התמונה',
     );
   }
-  return data.url as string;
+  return String(data?.url || '');
 }
 
 // --- Campuses ---
 export function listCampuses(includeInactive = false): Promise<Campus[]> {
   const qs = includeInactive ? '?include_inactive=true' : '';
   return apiRequest<Campus[]>(`/campuses${qs}`);
+}
+
+export function getCampus(campusId: number): Promise<Campus> {
+  return apiRequest<Campus>(`/campuses/${campusId}`, { campusId });
 }
 
 export function createCampus(payload: {
@@ -80,6 +100,7 @@ export function updateCampus(
 ): Promise<Campus> {
   return apiRequest<Campus>(`/campuses/${campusId}`, {
     method: 'PATCH',
+    campusId,
     body: JSON.stringify(payload),
   });
 }
@@ -97,7 +118,7 @@ export function deleteCampusSafe(
 // --- Announcements ---
 export function listAnnouncements(campusId?: number): Promise<Announcement[]> {
   const qs = campusId ? `?campus_id=${campusId}` : '';
-  return apiRequest<Announcement[]>(`/announcements${qs}`);
+  return apiRequest<Announcement[]>(`/announcements${qs}`, { campusId });
 }
 
 export function createAnnouncement(payload: {
@@ -110,6 +131,7 @@ export function createAnnouncement(payload: {
 }): Promise<Announcement> {
   return apiRequest<Announcement>('/announcements', {
     method: 'POST',
+    campusId: payload.campus_id,
     body: JSON.stringify(payload),
   });
 }
@@ -123,21 +145,23 @@ export function updateAnnouncement(
     pinned: boolean;
     image_url: string | null;
   }>,
+  campusId?: number,
 ): Promise<Announcement> {
   return apiRequest<Announcement>(`/announcements/${id}`, {
     method: 'PATCH',
+    campusId,
     body: JSON.stringify(payload),
   });
 }
 
-export function deleteAnnouncement(id: number): Promise<void> {
-  return apiRequest<void>(`/announcements/${id}`, { method: 'DELETE' });
+export function deleteAnnouncement(id: number, campusId?: number): Promise<void> {
+  return apiRequest<void>(`/announcements/${id}`, { method: 'DELETE', campusId });
 }
 
 // --- Events ---
 export function listEvents(campusId?: number): Promise<CampusEvent[]> {
   const qs = campusId ? `?campus_id=${campusId}` : '';
-  return apiRequest<CampusEvent[]>(`/events${qs}`);
+  return apiRequest<CampusEvent[]>(`/events${qs}`, { campusId });
 }
 
 export function createEvent(payload: {
@@ -150,6 +174,7 @@ export function createEvent(payload: {
 }): Promise<CampusEvent> {
   return apiRequest<CampusEvent>('/events', {
     method: 'POST',
+    campusId: payload.campus_id,
     body: JSON.stringify(payload),
   });
 }
@@ -163,15 +188,17 @@ export function updateEvent(
     location: string;
     image_url: string | null;
   }>,
+  campusId?: number,
 ): Promise<CampusEvent> {
   return apiRequest<CampusEvent>(`/events/${id}`, {
     method: 'PATCH',
+    campusId,
     body: JSON.stringify(payload),
   });
 }
 
-export function deleteEvent(id: number): Promise<void> {
-  return apiRequest<void>(`/events/${id}`, { method: 'DELETE' });
+export function deleteEvent(id: number, campusId?: number): Promise<void> {
+  return apiRequest<void>(`/events/${id}`, { method: 'DELETE', campusId });
 }
 
 // --- Benefits & QR Vouchers ---
@@ -183,7 +210,7 @@ export function listBenefits(
   if (campusId !== undefined) params.set('campus_id', String(campusId));
   if (includeInactive) params.set('include_inactive', 'true');
   const qs = params.toString();
-  return apiRequest<Benefit[]>(qs ? `/benefits?${qs}` : '/benefits');
+  return apiRequest<Benefit[]>(qs ? `/benefits?${qs}` : '/benefits', { campusId });
 }
 
 export function createBenefit(payload: {
@@ -202,6 +229,7 @@ export function createBenefit(payload: {
 }): Promise<Benefit> {
   return apiRequest<Benefit>('/benefits', {
     method: 'POST',
+    campusId: payload.campus_id ?? undefined,
     body: JSON.stringify(payload),
   });
 }
@@ -223,15 +251,17 @@ export function updateBenefit(
     expires_at: string | null;
     is_active: boolean;
   }>,
+  campusId?: number,
 ): Promise<Benefit> {
   return apiRequest<Benefit>(`/benefits/${id}`, {
     method: 'PATCH',
+    campusId,
     body: JSON.stringify(payload),
   });
 }
 
-export function deleteBenefit(id: number): Promise<void> {
-  return apiRequest<void>(`/benefits/${id}`, { method: 'DELETE' });
+export function deleteBenefit(id: number, campusId?: number): Promise<void> {
+  return apiRequest<void>(`/benefits/${id}`, { method: 'DELETE', campusId });
 }
 
 export function claimBenefit(benefitId: number): Promise<VoucherRedemption> {
@@ -247,21 +277,29 @@ export function listMyRedemptions(): Promise<VoucherRedemption[]> {
 export function listRedemptions(filters?: {
   q?: string;
   status?: VoucherStatus | '';
+  campus_id?: number;
 }): Promise<VoucherRedemption[]> {
   const params = new URLSearchParams();
   if (filters?.q?.trim()) params.set('q', filters.q.trim());
   if (filters?.status) params.set('status', filters.status);
+  if (filters?.campus_id) params.set('campus_id', String(filters.campus_id));
   const qs = params.toString();
-  return apiRequest<VoucherRedemption[]>(qs ? `/redemptions?${qs}` : '/redemptions');
+  return apiRequest<VoucherRedemption[]>(qs ? `/redemptions?${qs}` : '/redemptions', {
+    campusId: filters?.campus_id,
+  });
 }
 
-export function verifyVoucher(payload: {
-  order_code?: string;
-  qr_token?: string;
-  mark_redeemed?: boolean;
-}): Promise<VoucherVerifyResponse> {
+export function verifyVoucher(
+  payload: {
+    order_code?: string;
+    qr_token?: string;
+    mark_redeemed?: boolean;
+  },
+  campusId?: number,
+): Promise<VoucherVerifyResponse> {
   return apiRequest<VoucherVerifyResponse>('/redemptions/verify', {
     method: 'POST',
+    campusId,
     body: JSON.stringify(payload),
   });
 }
@@ -337,8 +375,17 @@ export function updateUserStatus(
   });
 }
 
-export function deleteUser(userId: number): Promise<void> {
-  return apiRequest<void>(`/users/${userId}`, { method: 'DELETE' });
+export function deleteUser(userId: number): Promise<UserDeleteResponse> {
+  return apiRequest<UserDeleteResponse>(`/users/${userId}`, { method: 'DELETE' });
+}
+
+export function bulkDeleteUsers(
+  userIds: number[],
+): Promise<BulkDeleteUsersResponse> {
+  return apiRequest<BulkDeleteUsersResponse>('/users/bulk-delete', {
+    method: 'POST',
+    body: JSON.stringify({ user_ids: userIds }),
+  });
 }
 
 export function fetchPublicStats(): Promise<PublicStats> {
@@ -347,7 +394,7 @@ export function fetchPublicStats(): Promise<PublicStats> {
 
 export function fetchUnionStats(campusId?: number): Promise<UnionStats> {
   const qs = campusId ? `?campus_id=${campusId}` : '';
-  return apiRequest<UnionStats>(`/union/stats${qs}`);
+  return apiRequest<UnionStats>(`/union/stats${qs}`, { campusId });
 }
 
 export function fetchAdminOverview(): Promise<AdminOverview> {
@@ -386,22 +433,28 @@ export function resetUserPassword(userId: number): Promise<PasswordResetResult> 
 
 export async function downloadCsvExport(
   kind: 'campaigns' | 'redemptions',
+  campusId?: number,
 ): Promise<void> {
   const token = getStoredToken();
-  const endpoint =
+  const baseEndpoint =
     kind === 'campaigns' ? '/exports/campaigns.csv' : '/exports/redemptions.csv';
+  const endpoint = campusId ? `${baseEndpoint}?campus_id=${campusId}` : baseEndpoint;
   const filename =
     kind === 'campaigns'
       ? 'student-power-campaigns.csv'
       : 'student-power-redemptions.csv';
 
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (campusId) headers['X-Campus-Id'] = String(campusId);
+
   const res = await fetchWithColdStartRetry(`${API_BASE_URL}${endpoint}`, {
     method: 'GET',
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    headers,
   });
 
   if (!res.ok) {
-    const errBody = await res.json().catch(() => null);
+    const errBody = await safeParseJson(res);
     throw new Error(
       (errBody && typeof errBody.detail === 'string' && errBody.detail) ||
         'שגיאה בייצוא קובץ ה-CSV',

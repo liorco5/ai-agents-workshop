@@ -176,11 +176,11 @@ function AppShell() {
                     }
                   />
 
-                  {/* 3. Union Manager Workspace — strictly union_manager */}
+                  {/* 3. Union Manager Workspace — union_manager (own campus) & super_admin (any campus) */}
                   <Route
                     path="/union"
                     element={
-                      <RoleGuard allowedRoles={['union_manager']}>
+                      <RoleGuard allowedRoles={['union_manager', 'super_admin']}>
                         <UnionCmsPage />
                       </RoleGuard>
                     }
@@ -188,7 +188,7 @@ function AppShell() {
                   <Route
                     path="/union/:section"
                     element={
-                      <RoleGuard allowedRoles={['union_manager']}>
+                      <RoleGuard allowedRoles={['union_manager', 'super_admin']}>
                         <UnionCmsPage />
                       </RoleGuard>
                     }

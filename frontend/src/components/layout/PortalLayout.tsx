@@ -28,6 +28,7 @@ interface PortalLayoutProps {
   onSelectNav: (id: string) => void;
   managementSwitch?: ManagementSwitchLink;
   topBarContent?: ReactNode;
+  topBanner?: ReactNode;
   sidebarTheme?: 'light' | 'executive';
   children: ReactNode;
 }
@@ -40,6 +41,7 @@ export function PortalLayout({
   onSelectNav,
   managementSwitch,
   topBarContent,
+  topBanner,
   sidebarTheme = 'light',
   children,
 }: PortalLayoutProps) {
@@ -60,7 +62,7 @@ export function PortalLayout({
 
   const renderSidebar = (scopeSuffix: string) => (
     <div
-      className={`flex h-full flex-col justify-between overflow-y-auto px-4 py-5 ${
+      className={`flex h-full flex-col justify-between overflow-y-auto px-4 py-5 sp-safe-bottom ${
         isExecutive
           ? 'bg-[#13111C] text-white'
           : 'bg-[#F8F6F3] text-[#0F0F17]'
@@ -89,7 +91,7 @@ export function PortalLayout({
                 : 'text-[#525266] hover:bg-white'
             }`}
           >
-            <X className="h-5 w-5" />
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
@@ -242,13 +244,13 @@ export function PortalLayout({
                 id="sidebar-logout-btn"
                 type="button"
                 onClick={handleLogout}
-                className={`inline-flex min-h-[36px] items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                className={`inline-flex min-h-[40px] items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
                   isExecutive
                     ? 'text-white/80 hover:bg-red-500/20 hover:text-red-300'
                     : 'text-[#525266] hover:bg-red-50 hover:text-[#DC2626]'
                 }`}
               >
-                <LogOut className="h-3.5 w-3.5" />
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>התנתקות</span>
               </button>
             </div>
@@ -259,73 +261,77 @@ export function PortalLayout({
   );
 
   return (
-    <div className="flex min-h-screen bg-[#F8F6F3] text-[#0F0F17]">
-      {/* Desktop Sticky RTL Sidebar */}
-      <aside
-        className={`sticky top-0 hidden h-screen w-72 shrink-0 border-l lg:block ${
-          isExecutive
-            ? 'border-white/10 bg-[#13111C]'
-            : 'border-[#EAE6DF] bg-[#F8F6F3]'
-        }`}
-      >
-        {renderSidebar('desktop')}
-      </aside>
+    <div className="flex min-h-[100dvh] flex-col overflow-x-clip bg-[#F8F6F3] text-[#0F0F17]">
+      {topBanner}
 
-      {/* Mobile Collapsible RTL Drawer with AnimatePresence */}
-      <AnimatePresence>
-        {mobileOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-            className="fixed inset-0 z-50 flex bg-[#13111C]/60 backdrop-blur-xs lg:hidden"
-            onClick={() => setMobileOpen(false)}
-          >
-            <motion.div
-              ref={mobileDrawerRef}
-              role="dialog"
-              aria-modal="true"
-              aria-label="תפריט ניווט ראשי"
-              tabIndex={-1}
-              initial={{ x: '100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '100%' }}
-              transition={{ type: 'spring', stiffness: 360, damping: 36 }}
-              className="h-full w-72 max-w-[85vw] shadow-2xl outline-none"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {renderSidebar('mobile')}
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Main Content */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 border-b border-[#EAE6DF] bg-[#F8F6F3]/92 backdrop-blur-md">
-          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6 lg:px-8">
-            <button
-              id="portal-mobile-menu-btn"
-              type="button"
-              onClick={() => setMobileOpen(true)}
-              aria-label="פתח תפריט צד"
-              aria-expanded={mobileOpen}
-              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#EAE6DF] bg-white text-[#0F0F17] lg:hidden cursor-pointer"
-            >
-              <Menu aria-hidden="true" className="h-5 w-5" />
-            </button>
-            <div className="min-w-0 flex-1">{topBarContent}</div>
-          </div>
-        </header>
-
-        <main
-          id="main-content"
-          tabIndex={-1}
-          className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 outline-none sm:px-6 sm:py-8 lg:px-8"
+      <div className="flex min-w-0 flex-1">
+        {/* Desktop Sticky RTL Sidebar */}
+        <aside
+          className={`sticky top-0 hidden h-[100dvh] w-72 shrink-0 border-l lg:block ${
+            isExecutive
+              ? 'border-white/10 bg-[#13111C]'
+              : 'border-[#EAE6DF] bg-[#F8F6F3]'
+          }`}
         >
-          {children}
-        </main>
+          {renderSidebar('desktop')}
+        </aside>
+
+        {/* Mobile Collapsible RTL Drawer with AnimatePresence */}
+        <AnimatePresence>
+          {mobileOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              className="fixed inset-0 z-50 flex bg-[#13111C]/60 backdrop-blur-xs lg:hidden"
+              onClick={() => setMobileOpen(false)}
+            >
+              <motion.div
+                ref={mobileDrawerRef}
+                role="dialog"
+                aria-modal="true"
+                aria-label="תפריט ניווט ראשי"
+                tabIndex={-1}
+                initial={{ x: '100%' }}
+                animate={{ x: 0 }}
+                exit={{ x: '100%' }}
+                transition={{ type: 'spring', stiffness: 360, damping: 36 }}
+                className="h-[100dvh] w-72 max-w-[85vw] shadow-2xl outline-none"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {renderSidebar('mobile')}
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Main Content */}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="sticky top-0 z-30 border-b border-[#EAE6DF] bg-[#F8F6F3]/95 backdrop-blur-md">
+            <div className="mx-auto flex max-w-6xl items-center justify-between gap-2.5 px-3 py-3 sm:gap-3 sm:px-6 lg:px-8">
+              <button
+                id="portal-mobile-menu-btn"
+                type="button"
+                onClick={() => setMobileOpen(true)}
+                aria-label="פתח תפריט צד"
+                aria-expanded={mobileOpen}
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#EAE6DF] bg-white text-[#0F0F17] lg:hidden cursor-pointer"
+              >
+                <Menu aria-hidden="true" className="h-5 w-5" />
+              </button>
+              <div className="min-w-0 flex-1">{topBarContent}</div>
+            </div>
+          </header>
+
+          <main
+            id="main-content"
+            tabIndex={-1}
+            className="mx-auto w-full max-w-6xl flex-1 px-3.5 py-5 outline-none sm:px-6 sm:py-8 lg:px-8"
+          >
+            {children}
+          </main>
+        </div>
       </div>
     </div>
   );

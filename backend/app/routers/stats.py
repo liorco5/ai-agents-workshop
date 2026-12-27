@@ -16,7 +16,12 @@ from app.models import (
     VoucherRedemption,
     VoucherStatus,
 )
-from app.routers.deps import require_super_admin, require_union_or_admin
+from app.routers.deps import (
+    parse_campus_header,
+    require_super_admin,
+    require_union_or_admin,
+    resolve_scoped_campus_id,
+)
 from app.schemas.auth import AdminOverviewResponse, CampusStatsItem
 
 public_stats_router = APIRouter(prefix="/public", tags=["Stats"])
@@ -91,28 +96,21 @@ def get_public_stats(db: Session = Depends(get_db)) -> PublicStatsResponse:
 @union_stats_router.get(
     "/stats",
     response_model=UnionStatsResponse,
-    summary="Live campus-scoped metrics for the authenticated union manager",
+    summary="Live campus-scoped metrics for union_manager (own campus) or super_admin (any campus)",
 )
 def get_union_stats(
     campus_id: int | None = Query(default=None),
+    header_campus_id: int | None = Depends(parse_campus_header),
     db: Session = Depends(get_db),
     current_user: Student = Depends(require_union_or_admin),
 ) -> UnionStatsResponse:
-    is_super_admin = current_user.role == UserRole.SUPER_ADMIN.value
-    if not is_super_admin:
-        if current_user.campus_id is None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="לא משויך מוסד אקדמי לחשבון מנהל האגודה",
-            )
-        if campus_id is not None and campus_id != current_user.campus_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="אין הרשאה לצפות בנתונים של קמפוס אחר",
-            )
-        target_campus_id = current_user.campus_id
-    else:
-        target_campus_id = campus_id or current_user.campus_id
+    target_campus_id = resolve_scoped_campus_id(
+        db,
+        current_user=current_user,
+        requested_campus_id=campus_id,
+        header_campus_id=header_campus_id,
+        allow_none_for_admin=False,
+    )
 
     if target_campus_id is None:
         raise HTTPException(

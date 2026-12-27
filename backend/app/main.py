@@ -111,7 +111,7 @@ def create_app() -> FastAPI:
         allow_origins=settings.allowed_origin_list,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "Accept"],
+        allow_headers=["Authorization", "Content-Type", "Accept", "X-Campus-Id"],
     )
 
     api_prefix = "/api/v1"

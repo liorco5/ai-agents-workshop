@@ -136,24 +136,36 @@ export async function fetchWithColdStartRetry(
   }
 }
 
+export interface ApiRequestOptions extends RequestInit {
+  campusId?: number | null;
+}
+
 export async function apiRequest<T>(
   path: string,
-  options: RequestInit = {},
+  options: ApiRequestOptions = {},
 ): Promise<T> {
+  const { campusId, ...fetchOptions } = options;
   const token = getStoredToken();
-  const headers = new Headers(options.headers);
+  const headers = new Headers(fetchOptions.headers);
 
-  if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
+  if (
+    fetchOptions.body &&
+    !(fetchOptions.body instanceof FormData) &&
+    !headers.has('Content-Type')
+  ) {
     headers.set('Content-Type', 'application/json');
   }
   if (token && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${token}`);
   }
+  if (campusId !== undefined && campusId !== null && !headers.has('X-Campus-Id')) {
+    headers.set('X-Campus-Id', String(campusId));
+  }
 
   let response: Response;
   try {
     response = await fetchWithColdStartRetry(`${API_BASE_URL}${path}`, {
-      ...options,
+      ...fetchOptions,
       headers,
     });
   } catch {
@@ -163,9 +175,19 @@ export async function apiRequest<T>(
     );
   }
 
-  const contentType = response.headers.get('content-type') || '';
-  const isJson = contentType.includes('application/json');
-  const data = isJson ? await response.json() : null;
+  let data: unknown = null;
+  const contentLength = response.headers.get('content-length');
+  if (response.status !== 204 && response.status !== 205 && contentLength !== '0') {
+    const rawText = await response.text();
+    const trimmed = rawText.trim();
+    if (trimmed.length > 0) {
+      try {
+        data = JSON.parse(trimmed);
+      } catch {
+        data = null;
+      }
+    }
+  }
 
   if (response.status === 401) {
     const isAuthAttempt =
@@ -177,15 +199,17 @@ export async function apiRequest<T>(
   }
 
   if (!response.ok) {
-    let message = 'אירעה שגיאה בביצוע הבקשה';
-    if (data && typeof data === 'object') {
-      if (typeof data.detail === 'string') {
-        message = data.detail;
-      } else if (Array.isArray(data.detail) && data.detail.length > 0) {
-        message = data.detail
-          .map((item: { msg?: string }) => item.msg || '')
+    let message = 'הפעולה נכשלה, נסה שוב';
+    if (data && typeof data === 'object' && 'detail' in data) {
+      const detail = (data as { detail?: unknown }).detail;
+      if (typeof detail === 'string' && detail.trim()) {
+        message = detail;
+      } else if (Array.isArray(detail) && detail.length > 0) {
+        const joined = detail
+          .map((item: { msg?: string }) => item?.msg || '')
           .filter(Boolean)
           .join(' • ');
+        if (joined) message = joined;
       }
     }
     throw new ApiError(message, response.status);

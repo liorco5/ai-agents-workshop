@@ -1,14 +1,19 @@
 import csv
 import io
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.models.campaign import Campaign
+from app.models.campus import Campus
 from app.models.demand_request import DemandRequest
-from app.models.student import Student, UserRole
-from app.routers.deps import require_union_or_admin
+from app.models.student import Student
+from app.routers.deps import (
+    parse_campus_header,
+    require_union_or_admin,
+    resolve_scoped_campus_id,
+)
 from app.services import voucher_service
 
 router = APIRouter(prefix="/exports", tags=["Exports"])
@@ -42,9 +47,18 @@ def _build_csv_bytes(headers: list[str], rows: list[list[object]]) -> bytes:
     summary="Export campaign participants summary as Hebrew Excel-ready UTF-8 BOM CSV",
 )
 def export_campaigns_csv(
+    campus_id: int | None = Query(default=None),
+    header_campus_id: int | None = Depends(parse_campus_header),
     db: Session = Depends(get_db),
     current_user: Student = Depends(require_union_or_admin),
 ) -> Response:
+    scoped_campus_id = resolve_scoped_campus_id(
+        db,
+        current_user=current_user,
+        requested_campus_id=campus_id,
+        header_campus_id=header_campus_id,
+        allow_none_for_admin=True,
+    )
     campaigns = db.scalars(
         select(Campaign).order_by(Campaign.created_at.desc(), Campaign.id.desc())
     ).all()
@@ -58,13 +72,10 @@ def export_campaigns_csv(
         ).all()
     }
 
-    # Strict campus scoping: union managers NEVER export campaigns outside their own campus
-    campus_name = (
-        current_user.campus_obj.name
-        if current_user.campus_obj is not None
-        else current_user.campus
-    )
-    if current_user.role != UserRole.SUPER_ADMIN.value:
+    # Strict campus scoping: filter by campus name when scoped to a specific campus
+    if scoped_campus_id is not None:
+        campus_obj = db.get(Campus, scoped_campus_id)
+        campus_name = campus_obj.name if campus_obj is not None else current_user.campus
         target_campaigns = [
             c
             for c in campaigns
@@ -124,13 +135,17 @@ def export_campaigns_csv(
     summary="Export voucher redemptions log as Hebrew Excel-ready UTF-8 BOM CSV",
 )
 def export_redemptions_csv(
+    campus_id: int | None = Query(default=None),
+    header_campus_id: int | None = Depends(parse_campus_header),
     db: Session = Depends(get_db),
     current_user: Student = Depends(require_union_or_admin),
 ) -> Response:
-    scoped_campus_id = (
-        None
-        if current_user.role == UserRole.SUPER_ADMIN.value
-        else current_user.campus_id
+    scoped_campus_id = resolve_scoped_campus_id(
+        db,
+        current_user=current_user,
+        requested_campus_id=campus_id,
+        header_campus_id=header_campus_id,
+        allow_none_for_admin=True,
     )
     redemptions = voucher_service.list_all_redemptions(
         db,

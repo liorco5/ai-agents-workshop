@@ -231,7 +231,19 @@ export type LandingSectionKey =
   | 'how_it_works'
   | 'live_pulse'
   | 'campus_hub'
+  | 'active_campuses'
   | 'faq';
+
+export interface UserDeleteResponse {
+  deleted: boolean;
+  user_id: number;
+}
+
+export interface BulkDeleteUsersResponse {
+  deleted_ids: number[];
+  deleted_count: number;
+  skipped_ids: number[];
+}
 
 export interface HowItWorksStepConfig {
   title: string;
@@ -285,6 +297,9 @@ export interface LandingPageConfig {
   campus_hub_kicker: string;
   campus_hub_title: string;
   campus_hub_rows: CampusHubRowConfig[];
+  active_campuses_kicker?: string;
+  active_campuses_title?: string;
+  active_campuses_subtitle?: string;
   faq_kicker: string;
   faq_title: string;
   faq_items: FaqItemConfig[];

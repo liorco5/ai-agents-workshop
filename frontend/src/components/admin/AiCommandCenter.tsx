@@ -58,13 +58,13 @@ const QUICK_MISSIONS: Array<{ label: string; prompt: string; tag: string }> = [
     tag: 'שיווק קמפוס',
     label: 'נסח הודעת אגודה והודעת וואטסאפ לקמפיין פעיל',
     prompt:
-      'בחר את הקמפיין הפעיל המבטיח ביותר במכללה האקדמית תל אביב-יפו ונסח עבורו טיוטת הודעה ללוח הודעות האגודה + הודעת וואטסאפ ויראלית לשיתוף בקבוצות סטודנטים (תוך הדגשה שההצטרפות ללא התחייבות).',
+      'בחר את הקמפיין הפעיל המבטיח ביותר במערכת ונסח עבורו טיוטת הודעה ללוח הודעות האגודה + הודעת וואטסאפ ויראלית לשיתוף בקבוצות סטודנטים (תוך הדגשה שההצטרפות ללא התחייבות).',
   },
   {
     tag: 'שדרוג CMS',
     label: 'שדרג את הקופי של עמוד הבית',
     prompt:
-      'בחן את הקופי הנוכחי של עמוד הבית ב-Site CMS ואת הקמפיינים הפעילים, והצע שדרוג חד, עריכתי וממיר לכותרות ה-Hero והסגירה עבור סטודנטים של המכללה האקדמית תל אביב-יפו.',
+      'בחן את הקופי הנוכחי של עמוד הבית ב-Site CMS ואת הקמפיינים הפעילים, והצע שדרוג חד, עריכתי וממיר לכותרות ה-Hero והסגירה עבור הסטודנטים בקמפוסים הפעילים בפלטפורמה.',
   },
 ];
 
@@ -545,7 +545,7 @@ export function AiCommandCenter({
           />
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-1 items-center gap-2">
+            <div className="flex flex-1 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2">
               <label
                 htmlFor="agent-target-campaign"
                 className="shrink-0 text-xs font-extrabold text-[#525266]"
@@ -556,9 +556,9 @@ export function AiCommandCenter({
                 id="agent-target-campaign"
                 value={targetCampaignId}
                 onChange={(e) => setTargetCampaignId(e.target.value)}
-                className="sp-input max-w-xs py-1.5 text-xs"
+                className="sp-input w-full py-1.5 text-xs sm:max-w-xs"
               >
-                <option value="">כל הקמפוס (סריקה מלאה)</option>
+                <option value="">כל הקמפוסים (סריקה מלאה)</option>
                 {campaigns.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.title} ({c.interested_count}/{c.target_threshold})
@@ -571,7 +571,7 @@ export function AiCommandCenter({
               id="agent-launch-btn"
               type="submit"
               disabled={isLaunching}
-              className="sp-btn-primary inline-flex cursor-pointer items-center justify-center gap-2 px-6 py-2.5 text-sm disabled:opacity-60"
+              className="sp-btn-primary inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 px-6 py-2.5 text-sm disabled:opacity-60 sm:w-auto"
             >
               {isLaunching ? (
                 <>
