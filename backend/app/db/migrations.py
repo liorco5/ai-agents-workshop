@@ -126,3 +126,33 @@ def ensure_schema_upgrades(db_engine: Engine) -> None:
                     """
                 )
             )
+
+        # Ensure persistent site_configs CMS table exists idempotently
+        if dialect == "postgresql":
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS site_configs (
+                        id VARCHAR(64) PRIMARY KEY,
+                        theme_json TEXT NOT NULL DEFAULT '{}',
+                        pages_json TEXT NOT NULL DEFAULT '{}',
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        updated_by_id INTEGER NULL REFERENCES students(id) ON DELETE SET NULL
+                    )
+                    """
+                )
+            )
+        else:
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS site_configs (
+                        id VARCHAR(64) PRIMARY KEY,
+                        theme_json TEXT NOT NULL DEFAULT '{}',
+                        pages_json TEXT NOT NULL DEFAULT '{}',
+                        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        updated_by_id INTEGER NULL REFERENCES students(id) ON DELETE SET NULL
+                    )
+                    """
+                )
+            )

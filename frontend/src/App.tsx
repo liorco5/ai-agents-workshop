@@ -11,6 +11,7 @@ import { Loader2 } from 'lucide-react';
 import { subscribeServerWaking, subscribeUnauthorized } from './api/client';
 import { RoleGuard } from './components/routing/RoleGuard';
 import { AuthProvider } from './context/AuthContext';
+import { SiteConfigProvider } from './context/SiteConfigContext';
 import { ToastProvider } from './context/ToastContext';
 import { useToast } from './context/toastStore';
 import { ForbiddenPage } from './pages/ForbiddenPage';
@@ -42,9 +43,9 @@ const UnionCmsPage = lazy(() =>
 
 function RouteLoadingFallback() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#F8F6F3] text-[#0F0F17]">
-      <div className="inline-flex items-center gap-2.5 rounded-full border border-[#EAE6DF] bg-white px-5 py-3 text-sm font-extrabold text-[#5B2EE6] shadow-sm">
-        <Loader2 className="h-4 w-4 animate-spin text-[#6C3DFF]" />
+    <div className="flex min-h-screen items-center justify-center bg-[var(--sp-canvas)] text-[#0F0F17]">
+      <div className="inline-flex items-center gap-2.5 rounded-full border border-[#EAE6DF] bg-white px-5 py-3 text-sm font-extrabold text-[var(--sp-primary)] shadow-sm">
+        <Loader2 className="h-4 w-4 animate-spin text-[var(--sp-primary)]" />
         <span>טוען סביבת עבודה...</span>
       </div>
     </div>
@@ -72,9 +73,9 @@ function ServerWakeBanner() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed inset-x-3 bottom-4 z-[110] mx-auto flex max-w-md items-center justify-center gap-2.5 rounded-full border border-white/15 bg-[#13111C]/95 px-5 py-3 text-sm font-extrabold text-white shadow-2xl backdrop-blur-md"
+      className="fixed inset-x-3 bottom-4 z-[110] mx-auto flex max-w-md items-center justify-center gap-2.5 rounded-full border border-white/15 bg-[var(--sp-dark)]/95 px-5 py-3 text-sm font-extrabold text-white shadow-2xl backdrop-blur-md"
     >
-      <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#C8FF00]" />
+      <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[var(--sp-accent)]" />
       <span>השרת מתעורר, עוד רגע אנחנו בפנים...</span>
     </div>
   );
@@ -100,13 +101,14 @@ function SessionExpiryListener() {
 export function App() {
   return (
     <MotionConfig reducedMotion="user">
-      <ToastProvider>
-        <AuthProvider>
-          <BrowserRouter>
-            <ScrollToTop />
-            <SessionExpiryListener />
-            <ServerWakeBanner />
-            <Suspense fallback={<RouteLoadingFallback />}>
+      <SiteConfigProvider>
+        <ToastProvider>
+          <AuthProvider>
+            <BrowserRouter>
+              <ScrollToTop />
+              <SessionExpiryListener />
+              <ServerWakeBanner />
+              <Suspense fallback={<RouteLoadingFallback />}>
               <Routes>
                 {/* 1. Public Area & Legal Compliance Pages */}
                 <Route path="/" element={<LandingPage />} />
@@ -173,10 +175,11 @@ export function App() {
                 <Route path="/403" element={<ForbiddenPage />} />
                 <Route path="*" element={<NotFoundPage />} />
               </Routes>
-            </Suspense>
-          </BrowserRouter>
-        </AuthProvider>
-      </ToastProvider>
+              </Suspense>
+            </BrowserRouter>
+          </AuthProvider>
+        </ToastProvider>
+      </SiteConfigProvider>
     </MotionConfig>
   );
 }

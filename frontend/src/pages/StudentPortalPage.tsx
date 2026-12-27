@@ -56,6 +56,7 @@ import {
 } from '../components/portal/DigitalVoucherModal';
 import { CATEGORIES } from '../constants/categories';
 import { useAuth } from '../context/authContextStore';
+import { useSiteConfig } from '../context/siteConfigStore';
 import { useToast } from '../context/toastStore';
 import type {
   Announcement,
@@ -86,6 +87,8 @@ const VALID_SECTIONS = new Set<StudentSection>([
 
 export function StudentPortalPage() {
   const { student, refreshProfile } = useAuth();
+  const { config } = useSiteConfig();
+  const portalCopy = config.pages.portal;
   const toast = useToast();
   const navigate = useNavigate();
   const { section } = useParams<{ section?: string }>();
@@ -574,7 +577,7 @@ export function StudentPortalPage() {
 
   return (
     <PortalLayout
-      workspaceLabel="פורטל הסטודנט"
+      workspaceLabel={portalCopy.welcome_kicker}
       roleLabel={accountRoleLabel}
       navItems={navItems}
       activeNavId={activeTab}
@@ -738,8 +741,8 @@ export function StudentPortalPage() {
                   {filteredBenefits.length === 0 ? (
                     <EmptyState
                       icon={<Gift className="h-6 w-6" />}
-                      title="אין הטבות זמינות כרגע"
-                      description="בקרוב יעלו הטבות חדשות מאגודת הסטודנטים שלך."
+                      title={portalCopy.empty_benefits_title}
+                      description={portalCopy.empty_benefits_description}
                     />
                   ) : (
                     <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -957,8 +960,8 @@ export function StudentPortalPage() {
                 {filteredCampaigns.length === 0 ? (
                   <EmptyState
                     icon={<ShoppingBag className="h-6 w-6" />}
-                    title="אין קמפיינים תואמים"
-                    description="ניתן לפתוח בקשת ביקוש חדשה עבור כל מוצר או שירות."
+                    title={portalCopy.empty_campaigns_title}
+                    description={portalCopy.empty_campaigns_description}
                   />
                 ) : (
                   <div className="grid gap-5 md:grid-cols-2">

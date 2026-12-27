@@ -1,5 +1,12 @@
 @import "tailwindcss";
 
+:root {
+  --sp-primary: #6c3dff;
+  --sp-dark: #13111c;
+  --sp-accent: #c8ff00;
+  --sp-canvas: #f8f6f3;
+}
+
 @theme {
   --font-sans: "Heebo", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --color-sp-purple: #6c3dff;
@@ -22,11 +29,11 @@
     direction: rtl;
     font-family: var(--font-sans);
     scroll-behavior: smooth;
-    background-color: #f8f6f3;
+    background-color: var(--sp-canvas);
   }
 
   body {
-    background-color: #f8f6f3;
+    background-color: var(--sp-canvas);
     color: #0f0f17;
     min-height: 100vh;
     overflow-x: clip;
@@ -41,28 +48,33 @@
   }
 
   :focus-visible {
-    outline: 2.5px solid #6c3dff;
+    outline: 2.5px solid var(--sp-primary);
     outline-offset: 2px;
   }
 }
 
 @layer components {
-  /* Fluid editorial display typography */
+  /* Fluid oversized editorial display typography */
   .sp-display-hero {
-    font-size: clamp(2.45rem, 5.4vw, 4.35rem);
-    line-height: 1.04;
-    letter-spacing: -0.028em;
+    font-size: clamp(2.6rem, 6vw, 5.2rem);
+    line-height: 0.98;
+    letter-spacing: -0.032em;
     font-weight: 900;
   }
 
   .sp-display-section {
-    font-size: clamp(1.85rem, 3.6vw, 3rem);
-    line-height: 1.1;
-    letter-spacing: -0.022em;
+    font-size: clamp(2rem, 4.2vw, 3.5rem);
+    line-height: 1.05;
+    letter-spacing: -0.025em;
     font-weight: 900;
   }
 
-  /* Reserved for true interactive entities (benefits, campaigns, events, vouchers, forms) */
+  /* Diagonal architectural hero clip bleeding cleanly off the left edge (RTL) */
+  .sp-hero-diagonal-clip {
+    clip-path: polygon(0 0, 88% 0, 100% 100%, 0% 100%);
+  }
+
+  /* Reserved strictly for true interactive entities inside Portal/Management (benefits, campaigns, events, vouchers, forms) */
   .sp-card {
     background-color: #ffffff;
     border: 1px solid #eae6df;
@@ -72,8 +84,8 @@
   }
 
   .sp-card:hover {
-    border-color: #d6ccff;
-    box-shadow: 0 18px 36px -18px rgba(108, 61, 255, 0.18);
+    border-color: color-mix(in srgb, var(--sp-primary) 35%, #eae6df);
+    box-shadow: 0 18px 36px -18px color-mix(in srgb, var(--sp-primary) 28%, transparent);
   }
 
   .sp-input {
@@ -90,8 +102,8 @@
 
   .sp-input:focus {
     outline: none;
-    border-color: #6c3dff;
-    box-shadow: 0 0 0 3.5px rgba(108, 61, 255, 0.16);
+    border-color: var(--sp-primary);
+    box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--sp-primary) 18%, transparent);
   }
 
   .sp-input::placeholder {
@@ -100,18 +112,22 @@
 
   .sp-btn-primary {
     min-height: 44px;
-    background: linear-gradient(135deg, #6c3dff 0%, #8b4dff 100%);
+    background-color: var(--sp-primary);
+    background-image: linear-gradient(
+      135deg,
+      var(--sp-primary) 0%,
+      color-mix(in srgb, var(--sp-primary) 78%, #a855f7) 100%
+    );
     color: #ffffff;
     border-radius: 9999px;
     font-weight: 800;
-    box-shadow: 0 10px 24px -10px rgba(108, 61, 255, 0.58);
+    box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--sp-primary) 65%, transparent);
     transition: transform 150ms ease, box-shadow 150ms ease, filter 150ms ease;
   }
 
   .sp-btn-primary:hover:not(:disabled) {
     filter: brightness(1.06);
     transform: translateY(-1px);
-    box-shadow: 0 14px 28px -10px rgba(108, 61, 255, 0.65);
   }
 
   .sp-btn-primary:active:not(:disabled) {
@@ -120,30 +136,30 @@
 
   .sp-btn-dark {
     min-height: 44px;
-    background-color: #13111c;
+    background-color: var(--sp-dark);
     color: #ffffff;
     border-radius: 9999px;
     font-weight: 800;
-    transition: transform 150ms ease, background-color 150ms ease;
+    transition: transform 150ms ease, filter 150ms ease;
   }
 
   .sp-btn-dark:hover:not(:disabled) {
-    background-color: #221d33;
+    filter: brightness(1.22);
     transform: translateY(-1px);
   }
 
   .sp-btn-lime {
     min-height: 44px;
-    background-color: #c8ff00;
+    background-color: var(--sp-accent);
     color: #0f0f17;
     border-radius: 9999px;
     font-weight: 900;
-    box-shadow: 0 10px 24px -10px rgba(200, 255, 0, 0.45);
+    box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--sp-accent) 55%, transparent);
     transition: transform 150ms ease, filter 150ms ease;
   }
 
   .sp-btn-lime:hover:not(:disabled) {
-    filter: brightness(0.96);
+    filter: brightness(0.95);
     transform: translateY(-1px);
   }
 
@@ -151,7 +167,7 @@
     min-height: 44px;
     background-color: transparent;
     color: #0f0f17;
-    border: 1.5px solid #d9d3c9;
+    border: 1.5px solid #d4cdc2;
     border-radius: 9999px;
     font-weight: 800;
     transition: background-color 150ms ease, border-color 150ms ease;
@@ -159,11 +175,37 @@
 
   .sp-btn-secondary:hover:not(:disabled) {
     background-color: #ffffff;
-    border-color: #13111c;
+    border-color: var(--sp-dark);
   }
 
   .sp-hairline {
-    border-color: #eae6df;
+    border-color: #dcd6cc;
+  }
+}
+
+/* Seamless RTL kinetic ticker strip respecting prefers-reduced-motion */
+@keyframes sp-marquee-rtl {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(50%);
+  }
+}
+
+.sp-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: sp-marquee-rtl 30s linear infinite;
+}
+
+.sp-marquee-track:hover {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sp-marquee-track {
+    animation: none;
   }
 }
 
@@ -181,7 +223,7 @@
   width: 24px;
   height: 24px;
   border-radius: 9999px;
-  background-color: #13111c;
+  background-color: var(--sp-dark);
   opacity: 0.6;
 }
 

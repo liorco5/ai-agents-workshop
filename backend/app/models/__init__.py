@@ -6,6 +6,7 @@ from app.models.campus import Campus
 from app.models.demand_request import DemandRequest
 from app.models.event import Event
 from app.models.media import MediaAsset
+from app.models.site_config import SiteConfig
 from app.models.student import Student, User, UserRole
 
 __all__ = [
@@ -23,4 +24,5 @@ __all__ = [
     "VoucherStatus",
     "AuditLog",
     "MediaAsset",
+    "SiteConfig",
 ]

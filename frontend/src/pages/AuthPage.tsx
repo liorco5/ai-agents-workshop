@@ -18,9 +18,11 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { getHomeRouteForRole } from '../api/auth';
+import { resolveMediaUrl } from '../api/client';
 import { listCampuses } from '../api/portal';
 import { BrandLogo } from '../components/common/BrandLogo';
 import { useAuth } from '../context/authContextStore';
+import { useSiteConfig } from '../context/siteConfigStore';
 import { useToast } from '../context/toastStore';
 import type { Campus } from '../types';
 
@@ -32,6 +34,8 @@ const DEFAULT_LAUNCH_CAMPUS_NAME = 'המכללה האקדמית תל אביב-י
 
 export function AuthPage({ initialMode }: AuthPageProps) {
   const { login, register, isAuthenticated, student } = useAuth();
+  const { config } = useSiteConfig();
+  const authCopy = config.pages.auth;
   const toast = useToast();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -256,13 +260,13 @@ export function AuthPage({ initialMode }: AuthPageProps) {
           <div className="mt-7">
             <h1 className="text-2xl font-black tracking-tight text-[#0F0F17] sm:text-3xl">
               {mode === 'login'
-                ? 'ברוכים השבים ל-Student Power'
-                : 'הצטרפות חינם לקמפוס'}
+                ? authCopy.login_headline
+                : authCopy.register_headline}
             </h1>
             <p className="mt-1.5 text-sm text-[#525266]">
               {mode === 'login'
-                ? 'התחברו עם האימייל והסיסמה שלכם כדי להיכנס לחשבון האישי.'
-                : 'גישה מלאה להטבות הסטודנטים, קבוצות הרכישה ולוח הודעות האגודה.'}
+                ? authCopy.login_subtitle
+                : authCopy.register_subtitle}
             </p>
           </div>
 
@@ -566,7 +570,16 @@ export function AuthPage({ initialMode }: AuthPageProps) {
       {/* Left Side (RTL end): Editorial Deep Indigo-Ink + Diagonal Violet Ribbon Panel */}
       <div
         id="auth-showcase-panel"
-        className="relative hidden flex-col justify-between overflow-hidden bg-[#13111C] p-12 text-white lg:col-span-6 lg:flex"
+        className="relative hidden flex-col justify-between overflow-hidden bg-[var(--sp-dark)] p-12 text-white lg:col-span-6 lg:flex"
+        style={
+          authCopy.showcase_image_url
+            ? {
+                backgroundImage: `linear-gradient(145deg, ${config.theme.dark_band_color}EB 0%, ${accentPrimary}CC 65%, ${config.theme.dark_band_color}F2 100%), url(${resolveMediaUrl(authCopy.showcase_image_url)})`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+              }
+            : undefined
+        }
       >
         {/* Diagonal Graphic Ribbon */}
         <div
@@ -578,37 +591,43 @@ export function AuthPage({ initialMode }: AuthPageProps) {
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -bottom-24 -right-20 h-72 w-72 rotate-12 rounded-[3rem] border border-white/10 bg-[#C8FF00]/10"
+          className="pointer-events-none absolute -bottom-24 -right-20 h-72 w-72 rotate-12 rounded-[3rem] border border-white/10"
+          style={{ backgroundColor: `${config.theme.accent_color}1A` }}
         />
 
         <div className="relative z-10 flex items-center justify-between">
           <BrandLogo inverted />
-          <span className="rounded-full bg-[#C8FF00] px-3.5 py-1 text-xs font-black text-[#0F0F17]">
+          <span
+            className="rounded-full px-3.5 py-1 text-xs font-black text-[#0F0F17]"
+            style={{ backgroundColor: config.theme.accent_color }}
+          >
             {activeCampus?.name || DEFAULT_LAUNCH_CAMPUS_NAME}
           </span>
         </div>
 
         <div className="relative z-10 my-auto max-w-lg space-y-6">
           <div className="space-y-3">
-            <p className="inline-flex items-center gap-1.5 text-xs font-extrabold tracking-wider text-[#C8FF00]">
+            <p
+              className="inline-flex items-center gap-1.5 text-xs font-extrabold tracking-wider"
+              style={{ color: config.theme.accent_color }}
+            >
               <Sparkles className="h-3.5 w-3.5" />
               <span>כוח הקנייה הקבוצתי של הקמפוס</span>
             </p>
             <h2 className="text-4xl font-black leading-[1.1] tracking-tight">
-              {mode === 'register' && activeCampus
-                ? activeCampus.banner_title
-                : 'הטבות קמפוס, רכש קבוצתי ולוח האגודה במקום אחד.'}
+              {authCopy.showcase_title}
             </h2>
             <p className="text-base leading-relaxed text-white/85">
-              {mode === 'register' && activeCampus
-                ? activeCampus.banner_subtitle
-                : 'נכנסים לחשבון הסטודנטים ומקבלים גישה ישירה לכל מה שקורה במכללה האקדמית תל אביב-יפו.'}
+              {authCopy.showcase_subtitle}
             </p>
           </div>
 
           <div className="divide-y divide-white/15 border-y border-white/15">
             <div className="flex items-start gap-3.5 py-4">
-              <UserCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#C8FF00]" />
+              <UserCheck
+                className="mt-0.5 h-5 w-5 shrink-0"
+                style={{ color: config.theme.accent_color }}
+              />
               <div>
                 <p className="text-sm font-extrabold text-white">
                   קהילת סטודנטים מאומתת
@@ -619,7 +638,10 @@ export function AuthPage({ initialMode }: AuthPageProps) {
               </div>
             </div>
             <div className="flex items-start gap-3.5 py-4">
-              <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#C8FF00]" />
+              <ShieldCheck
+                className="mt-0.5 h-5 w-5 shrink-0"
+                style={{ color: config.theme.accent_color }}
+              />
               <div>
                 <p className="text-sm font-extrabold text-white">
                   הבעת עניין ללא התחייבות כספית

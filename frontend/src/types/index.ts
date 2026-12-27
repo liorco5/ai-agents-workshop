@@ -222,3 +222,122 @@ export interface UnionStats {
   redeemed_vouchers_count: number;
   total_vouchers_count: number;
 }
+
+export type HeroStyle = 'diagonal' | 'minimal' | 'bold_dark';
+
+export type LandingSectionKey =
+  | 'hero'
+  | 'marquee'
+  | 'how_it_works'
+  | 'live_pulse'
+  | 'campus_hub'
+  | 'faq';
+
+export interface HowItWorksStepConfig {
+  title: string;
+  kicker: string;
+  body: string;
+}
+
+export interface CampusHubRowConfig {
+  title: string;
+  tag: string;
+  description: string;
+}
+
+export interface FaqItemConfig {
+  question: string;
+  answer: string;
+}
+
+export interface LegalSectionConfig {
+  title: string;
+  body: string;
+  highlight: string;
+}
+
+export interface SiteThemeConfig {
+  primary_color: string;
+  dark_band_color: string;
+  accent_color: string;
+  canvas_color: string;
+  hero_style: HeroStyle;
+  show_marquee: boolean;
+  section_order: LandingSectionKey[];
+  section_visibility: Record<LandingSectionKey, boolean>;
+}
+
+export interface LandingPageConfig {
+  hero_badge: string;
+  hero_title: string;
+  hero_subtitle: string;
+  primary_cta_label: string;
+  secondary_cta_label: string;
+  hero_image_url: string;
+  marquee_items: string[];
+  how_it_works_kicker: string;
+  how_it_works_title: string;
+  how_it_works_steps: HowItWorksStepConfig[];
+  live_pulse_badge: string;
+  live_pulse_title: string;
+  live_pulse_subtitle: string;
+  campus_hub_kicker: string;
+  campus_hub_title: string;
+  campus_hub_rows: CampusHubRowConfig[];
+  faq_kicker: string;
+  faq_title: string;
+  faq_items: FaqItemConfig[];
+  closing_badge: string;
+  closing_title: string;
+  closing_subtitle: string;
+  closing_cta_label: string;
+  footer_tagline: string;
+}
+
+export interface AuthPageConfig {
+  login_headline: string;
+  login_subtitle: string;
+  register_headline: string;
+  register_subtitle: string;
+  showcase_title: string;
+  showcase_subtitle: string;
+  showcase_image_url: string;
+}
+
+export interface PortalPageConfig {
+  welcome_kicker: string;
+  empty_benefits_title: string;
+  empty_benefits_description: string;
+  empty_campaigns_title: string;
+  empty_campaigns_description: string;
+  non_binding_title: string;
+  non_binding_text: string;
+}
+
+export interface LegalPagesConfig {
+  terms_title: string;
+  terms_updated_label: string;
+  terms_intro: string;
+  terms_sections: LegalSectionConfig[];
+  privacy_title: string;
+  privacy_updated_label: string;
+  privacy_intro: string;
+  privacy_sections: LegalSectionConfig[];
+}
+
+export interface SitePagesConfig {
+  landing: LandingPageConfig;
+  auth: AuthPageConfig;
+  portal: PortalPageConfig;
+  legal: LegalPagesConfig;
+}
+
+export interface SiteConfigPayload {
+  theme: SiteThemeConfig;
+  pages: SitePagesConfig;
+}
+
+export interface SiteConfigResponse extends SiteConfigPayload {
+  updated_at: string | null;
+  updated_by_id: number | null;
+}

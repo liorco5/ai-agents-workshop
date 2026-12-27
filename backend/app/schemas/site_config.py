@@ -1,0 +1,457 @@
+from datetime import datetime
+from typing import Literal
+from pydantic import BaseModel, Field, field_validator
+
+HEX_COLOR_PATTERN = r"^#[0-9A-Fa-f]{6}$"
+VALID_SECTION_KEYS = (
+    "hero",
+    "marquee",
+    "how_it_works",
+    "live_pulse",
+    "campus_hub",
+    "faq",
+)
+
+
+class HowItWorksStepConfig(BaseModel):
+    title: str = Field(..., min_length=1, max_length=160)
+    kicker: str = Field(default="", max_length=80)
+    body: str = Field(..., min_length=1, max_length=600)
+
+
+class CampusHubRowConfig(BaseModel):
+    title: str = Field(..., min_length=1, max_length=120)
+    tag: str = Field(default="", max_length=80)
+    description: str = Field(..., min_length=1, max_length=500)
+
+
+class FaqItemConfig(BaseModel):
+    question: str = Field(..., min_length=1, max_length=240)
+    answer: str = Field(..., min_length=1, max_length=1200)
+
+
+class LegalSectionConfig(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    body: str = Field(..., min_length=1, max_length=3000)
+    highlight: str = Field(default="", max_length=1000)
+
+
+class SiteThemeConfig(BaseModel):
+    primary_color: str = Field(default="#6C3DFF", pattern=HEX_COLOR_PATTERN)
+    dark_band_color: str = Field(default="#13111C", pattern=HEX_COLOR_PATTERN)
+    accent_color: str = Field(default="#C8FF00", pattern=HEX_COLOR_PATTERN)
+    canvas_color: str = Field(default="#F8F6F3", pattern=HEX_COLOR_PATTERN)
+    hero_style: Literal["diagonal", "minimal", "bold_dark"] = "diagonal"
+    show_marquee: bool = True
+    section_order: list[str] = Field(
+        default_factory=lambda: list(VALID_SECTION_KEYS)
+    )
+    section_visibility: dict[str, bool] = Field(
+        default_factory=lambda: {k: True for k in VALID_SECTION_KEYS}
+    )
+
+    @field_validator("section_order")
+    @classmethod
+    def _validate_section_order(cls, value: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        for item in value:
+            if item in VALID_SECTION_KEYS and item not in cleaned:
+                cleaned.append(item)
+        for key in VALID_SECTION_KEYS:
+            if key not in cleaned:
+                cleaned.append(key)
+        return cleaned
+
+    @field_validator("section_visibility")
+    @classmethod
+    def _validate_section_visibility(cls, value: dict[str, bool]) -> dict[str, bool]:
+        merged = {k: True for k in VALID_SECTION_KEYS}
+        for key, visible in value.items():
+            if key in VALID_SECTION_KEYS:
+                merged[key] = bool(visible)
+        return merged
+
+
+class LandingPageConfig(BaseModel):
+    hero_badge: str = Field(
+        default="המכללה האקדמית תל אביב-יפו • פתוח לסטודנטים",
+        max_length=140,
+    )
+    hero_title: str = Field(
+        default="הכוח הקבוצתי של הסטודנטים באקדמית ת״א-יפו.",
+        max_length=220,
+    )
+    hero_subtitle: str = Field(
+        default=(
+            "הטבות בלעדיות ביפו, רכישות קבוצתיות חכמות בלי התחייבות מראש, "
+            "וכל הודעות ואירועי האגודה במקום אחד — בנוי במיוחד לקמפוס שלנו."
+        ),
+        max_length=600,
+    )
+    primary_cta_label: str = Field(default="הצטרפו חינם עכשיו", max_length=80)
+    secondary_cta_label: str = Field(default="מה קורה בקמפוס", max_length=80)
+    hero_image_url: str = Field(default="", max_length=1200)
+    marquee_items: list[str] = Field(
+        default_factory=lambda: [
+            "המכללה האקדמית תל אביב-יפו",
+            "כוח קנייה קבוצתי ללא התחייבות",
+            "הטבות בלעדיות לסטודנטים",
+            "לוח הודעות ואירועי האגודה",
+            "0 ₪ עלות הצטרפות",
+        ],
+        max_length=12,
+    )
+    how_it_works_kicker: str = Field(default="איך זה עובד", max_length=80)
+    how_it_works_title: str = Field(
+        default="שלושה צעדים פשוטים מהקמפוס ועד לחיסכון.",
+        max_length=200,
+    )
+    how_it_works_steps: list[HowItWorksStepConfig] = Field(
+        default_factory=lambda: [
+            HowItWorksStepConfig(
+                kicker="פתיחת חשבון מהירה",
+                title="נרשמים חינם כסטודנטים במכללה",
+                body=(
+                    "פותחים חשבון תוך חצי דקה עם שיוך מיידי לקמפוס המכללה "
+                    "האקדמית תל אביב-יפו — בלי כרטיס אשראי ובלי התחייבות."
+                ),
+            ),
+            HowItWorksStepConfig(
+                kicker="איגוד כוח קנייה",
+                title="מצטרפים לרכישות קבוצתיות או בוחרים הטבות בלעדיות",
+                body=(
+                    "מביעים עניין בקליק בקמפיינים שמעניינים אתכם, או מזמינים "
+                    "שוברי הטבה ישירים לבתי עסק אהובים באזור הקמפוס."
+                ),
+            ),
+            HowItWorksStepConfig(
+                kicker="חיסכון אמיתי",
+                title="מממשים וחוסכים — הכול במקום אחד",
+                body=(
+                    "ברגע שקמפיין מגיע ליעד הסטודנטים, פונים לבתי העסק עם כוח "
+                    "קנייה מוכח. ההחלטה הסופית אם לרכוש תמיד נשארת אצלכם."
+                ),
+            ),
+        ],
+        max_length=8,
+    )
+    live_pulse_badge: str = Field(default="מה קורה עכשיו בקמפוס", max_length=100)
+    live_pulse_title: str = Field(
+        default="קמפיינים והטבות חיות מהמכללה.",
+        max_length=200,
+    )
+    live_pulse_subtitle: str = Field(
+        default=(
+            "נתונים אמיתיים בזמן אמת ישירות ממסד הנתונים של הקמפוס — "
+            "נכנסים לפורטל כדי להצטרף לקמפיין או לממש הטבה."
+        ),
+        max_length=400,
+    )
+    campus_hub_kicker: str = Field(
+        default="הכול במרכז אחד לסטודנטים של המכללה",
+        max_length=120,
+    )
+    campus_hub_title: str = Field(
+        default="לא רק הנחות — הבית הדיגיטלי של הקמפוס.",
+        max_length=200,
+    )
+    campus_hub_rows: list[CampusHubRowConfig] = Field(
+        default_factory=lambda: [
+            CampusHubRowConfig(
+                tag="עדכונים שוטפים",
+                title="לוח הודעות האגודה",
+                description=(
+                    "הודעות נעוצות, מלגות, שינויים בקמפוס ועדכונים חשובים "
+                    "מאגודת הסטודנטים ישירות בפיד נקי אחד."
+                ),
+            ),
+            CampusHubRowConfig(
+                tag="כוח קנייה קבוצתי",
+                title="יוזמות רכש קבוצתי",
+                description=(
+                    "מתארגנים יחד על מנויים לחדרי כושר, ציוד טכנולוגי ושירותים "
+                    "יומיומיים — בהבעת עניין בלבד וללא התחייבות."
+                ),
+            ),
+            CampusHubRowConfig(
+                tag="מימוש בקמפוס",
+                title="הטבות שוטפות לסטודנטים",
+                description=(
+                    "הנחות קבועות ומתחלפות בבתי קפה, אוכל, כושר ופנאי סביב "
+                    "המכללה — מנוהלות ומעודכנות ישירות בפורטל."
+                ),
+            ),
+            CampusHubRowConfig(
+                tag="חיי קמפוס",
+                title="אירועים בקמפוס",
+                description=(
+                    "ימי סטודנט, סדנאות קריירה, הקרנות ומפגשים חברתיים במכללה "
+                    "האקדמית תל אביב-יפו — עם כל התאריכים והמיקומים."
+                ),
+            ),
+        ],
+        max_length=8,
+    )
+    faq_kicker: str = Field(default="שאלות נפוצות", max_length=80)
+    faq_title: str = Field(
+        default="כל מה שחשוב לדעת לפני שנכנסים",
+        max_length=200,
+    )
+    faq_items: list[FaqItemConfig] = Field(
+        default_factory=lambda: [
+            FaqItemConfig(
+                question="האם הצטרפות לרכישה קבוצתית מחייבת אותי לשלם?",
+                answer=(
+                    "ממש לא. הבעת עניין בקמפיין היא בלתי מחייבת לחלוטין ואינה "
+                    "כוללת הזנת אמצעי תשלום. רק לאחר שהקמפיין מגיע ליעד "
+                    "ומתגבשת הצעה משתלמת, כל סטודנט בוחר בעצמו אם לממש."
+                ),
+            ),
+            FaqItemConfig(
+                question="למי מיועדת הפלטפורמה?",
+                answer=(
+                    "Student Power מושקת עבור הסטודנטים והסטודנטיות של המכללה "
+                    "האקדמית תל אביב-יפו, ומרכזת במקום אחד את ההטבות, הרכישות "
+                    "הקבוצתיות, לוח ההודעות והאירועים של הקמפוס."
+                ),
+            ),
+            FaqItemConfig(
+                question="איך מציעים רכישה קבוצתית חדשה?",
+                answer=(
+                    "לאחר ההרשמה לוחצים בפורטל על ״בקשת ביקוש חדשה״, בוחרים "
+                    "קטגוריה ותקציב יעד, ומשתפים עם חברים בקבוצות הוואטסאפ של "
+                    "המחלקה כדי לצבור תאוצה."
+                ),
+            ),
+            FaqItemConfig(
+                question="האם ההצטרפות עולה כסף?",
+                answer=(
+                    "לא — פתיחת חשבון והשימוש בפורטל הם חינמיים לחלוטין "
+                    "לסטודנטים."
+                ),
+            ),
+        ],
+        max_length=15,
+    )
+    closing_badge: str = Field(
+        default="המכללה האקדמית תל אביב-יפו",
+        max_length=120,
+    )
+    closing_title: str = Field(
+        default="מוכנים להרגיש מה קורה כשקמפוס שלם קונה ביחד?",
+        max_length=220,
+    )
+    closing_subtitle: str = Field(
+        default=(
+            "הצטרפו חינם לפורטל הסטודנטים, התעדכנו באירועי האגודה והשפיעו "
+            "על העסקאות הקבוצתיות הבאות ביפו."
+        ),
+        max_length=400,
+    )
+    closing_cta_label: str = Field(default="פתיחת חשבון חינם עכשיו", max_length=80)
+    footer_tagline: str = Field(
+        default="המכללה האקדמית תל אביב-יפו • הבעת עניין אינה התחייבות לרכישה",
+        max_length=200,
+    )
+
+
+class AuthPageConfig(BaseModel):
+    login_headline: str = Field(default="כניסה לחשבון שלך", max_length=140)
+    login_subtitle: str = Field(
+        default="הזינו אימייל וסיסמה ותועברו אוטומטית לפורטל האישי.",
+        max_length=300,
+    )
+    register_headline: str = Field(default="הצטרפות ל-Student Power", max_length=140)
+    register_subtitle: str = Field(
+        default="הרשמה קצרה וחינמית לסטודנטים של המכללה האקדמית תל אביב-יפו.",
+        max_length=300,
+    )
+    showcase_title: str = Field(
+        default="הכוח הקבוצתי של הסטודנטים במקום אחד.",
+        max_length=200,
+    )
+    showcase_subtitle: str = Field(
+        default=(
+            "הטבות בלעדיות ביפו, רכישות קבוצתיות ללא התחייבות, אירועי אגודה "
+            "ועדכונים חיים — ישירות מהקמפוס."
+        ),
+        max_length=400,
+    )
+    showcase_image_url: str = Field(default="", max_length=1200)
+
+
+class PortalPageConfig(BaseModel):
+    welcome_kicker: str = Field(default="פורטל הסטודנט", max_length=100)
+    empty_benefits_title: str = Field(default="אין הטבות זמינות כרגע", max_length=140)
+    empty_benefits_description: str = Field(
+        default="בקרוב יעלו הטבות חדשות מאגודת הסטודנטים שלך.",
+        max_length=300,
+    )
+    empty_campaigns_title: str = Field(default="אין קמפיינים פעילים כרגע", max_length=140)
+    empty_campaigns_description: str = Field(
+        default="פתחו את בקשת הביקוש הראשונה ואספו את הסטודנטים בקמפוס.",
+        max_length=300,
+    )
+    non_binding_title: str = Field(
+        default="הבעת עניין ללא התחייבות",
+        max_length=140,
+    )
+    non_binding_text: str = Field(
+        default=(
+            "הצטרפות לקמפיין היא הבעת עניין בלבד לצורך איגוד כוח קנייה "
+            "סטודנטיאלי — ללא הזנת אשראי וללא התחייבות לרכישה."
+        ),
+        max_length=500,
+    )
+
+
+class LegalPagesConfig(BaseModel):
+    terms_title: str = Field(
+        default="תקנון ותנאי שימוש — Student Power",
+        max_length=200,
+    )
+    terms_updated_label: str = Field(
+        default="עודכן לאחרונה: דצמבר 2026",
+        max_length=100,
+    )
+    terms_intro: str = Field(
+        default=(
+            "השימוש באתר, בפורטל הסטודנטים של המכללה האקדמית תל אביב-יפו, "
+            "בשוברי ההטבות ובמנגנון הבעת העניין לרכישות קבוצתיות כפוף "
+            "לתנאים המפורטים להלן."
+        ),
+        max_length=800,
+    )
+    terms_sections: list[LegalSectionConfig] = Field(
+        default_factory=lambda: [
+            LegalSectionConfig(
+                title="מהות השירות — הבעת עניין בלתי מחייבת בלבד",
+                highlight=(
+                    "הצטרפות לקמפיין רכישה קבוצתית או פתיחת בקשת ביקוש "
+                    "ב-Student Power מהווה הבעת עניין בלבד לצורך איגוד כוח "
+                    "קנייה סטודנטיאלי, ואינה מהווה הזמנה מחייבת, חוזה רכישה "
+                    "או התחייבות לתשלום כלשהו."
+                ),
+                body=(
+                    "בכל שלב לפני מימוש הצעה סופית מול בית העסק, רשאי/ת "
+                    "הסטודנט/ית להסיר את הבעת העניין בקליק ללא כל עלות או קנס."
+                ),
+            ),
+            LegalSectionConfig(
+                title="מעמד הפלטפורמה כמתווך טכנולוגי",
+                body=(
+                    "Student Power פועלת כפלטפורמה טכנולוגית המקשרת בין "
+                    "סטודנטים, אגודות סטודנטים ובתי עסק חיצוניים. אספקת "
+                    "המוצרים, איכות השירות, האחריות, המחיר הסופי בקופה "
+                    "והחשבונית ניתנים ישירות על ידי בתי העסק הרלוונטיים, "
+                    "ובאחריותם הבלעדית."
+                ),
+            ),
+            LegalSectionConfig(
+                title="שוברי הטבה דיגיטליים (QR)",
+                body=(
+                    "הטבות הניתנות למימוש באמצעות שובר QR דיגיטלי הן אישיות, "
+                    "כפופות למגבלת הכמות לסטודנט ולמלאי שנקבע על ידי בית העסק "
+                    "או אגודת הסטודנטים, ולתוקף המוצג על גבי השובר. בית העסק "
+                    "או אגודת הסטודנטים רשאים לאמת זהות סטודנטיאלית בעת המימוש."
+                ),
+            ),
+            LegalSectionConfig(
+                title="חשבון משתמש ושימוש הוגן",
+                body=(
+                    "המשתמש/ת מתחייב/ת למסור פרטים נכונים ומדויקים בעת "
+                    "ההרשמה, לשמור על סודיות הסיסמה האישית ולא לעשות שימוש "
+                    "לרעה במנגנון השוברים או הרכישות הקבוצתיות (לרבות פתיחת "
+                    "חשבונות פיקטיביים או העברת שוברים מסחרית). הנהלת המערכת "
+                    "רשאית להשעות חשבון או לבטל שובר במקרה של הפרת תנאים אלה."
+                ),
+            ),
+            LegalSectionConfig(
+                title="דין חל ויצירת קשר",
+                body=(
+                    "על תקנון זה ועל השימוש בפלטפורמה יחולו דיני מדינת ישראל "
+                    "בלבד. לכל שאלה, בירור או בקשה ניתן לפנות לצוות Student "
+                    "Power דרך אגודת הסטודנטים במוסד הלימודים שלך."
+                ),
+            ),
+        ],
+        max_length=20,
+    )
+    privacy_title: str = Field(
+        default="מדיניות פרטיות — Student Power",
+        max_length=200,
+    )
+    privacy_updated_label: str = Field(
+        default="עודכן לאחרונה: דצמבר 2026",
+        max_length=100,
+    )
+    privacy_intro: str = Field(
+        default=(
+            "אנו מכבדים את פרטיות הסטודנטים ומחויבים להגן על המידע האישי "
+            "בהתאם לחוק הגנת הפרטיות, התשמ״א-1981 ותקנות אבטחת המידע בישראל."
+        ),
+        max_length=800,
+    )
+    privacy_sections: list[LegalSectionConfig] = Field(
+        default_factory=lambda: [
+            LegalSectionConfig(
+                title="איזה מידע אנו אוספים",
+                body=(
+                    "פרטי הרשמה בסיסיים (שם מלא, כתובת אימייל ומוסד לימודים "
+                    "אקדמי) ופעילות בפלטפורמה (הבעות עניין בקמפיינים קבוצתיים "
+                    "ושוברי QR שהופקו ומומשו). אנו לא אוספים או שומרים פרטי "
+                    "כרטיסי אשראי או אמצעי תשלום."
+                ),
+            ),
+            LegalSectionConfig(
+                title="מטרות השימוש במידע",
+                body=(
+                    "המידע משמש לצורך הפעלת פורטל הקמפוס האישי שלך, אימות "
+                    "זכאות להטבות ושוברי QR מול אגודת הסטודנטים ובתי העסק, "
+                    "ואיגוד נתוני ביקוש מצרפיים (אנונימיים) לצורך משא ומתן על "
+                    "מחירים קבוצתיים טובים יותר עבור הסטודנטים."
+                ),
+            ),
+            LegalSectionConfig(
+                title="שיתוף מידע ואבטחה",
+                body=(
+                    "אנו לא מוכרים מידע אישי של סטודנטים לגורמי צד שלישי. "
+                    "סיסמאות נשמרות בצורה מוצפנת וחד-כיוונית (bcrypt), הגישה "
+                    "לנתונים מופרדת לפי מוסד לימודים והרשאות (RBAC), וכל פעולה "
+                    "ניהולית מתועדת ביומן ביקורת מאובטח."
+                ),
+            ),
+            LegalSectionConfig(
+                title="זכויות לעיון, תיקון ומחיקה",
+                body=(
+                    "באפשרותך לעדכן את שמך וסיסמתך בכל עת דרך אזור ״הפרופיל "
+                    "שלי״ בפורטל הסטודנט. לבקשת עיון מלא במידע או מחיקת "
+                    "חשבון, ניתן לפנות למנהלי המערכת או לנציגי אגודת "
+                    "הסטודנטים בקמפוס שלך."
+                ),
+            ),
+        ],
+        max_length=20,
+    )
+
+
+class SitePagesConfig(BaseModel):
+    landing: LandingPageConfig = Field(default_factory=LandingPageConfig)
+    auth: AuthPageConfig = Field(default_factory=AuthPageConfig)
+    portal: PortalPageConfig = Field(default_factory=PortalPageConfig)
+    legal: LegalPagesConfig = Field(default_factory=LegalPagesConfig)
+
+
+class SiteConfigPayload(BaseModel):
+    theme: SiteThemeConfig = Field(default_factory=SiteThemeConfig)
+    pages: SitePagesConfig = Field(default_factory=SitePagesConfig)
+
+
+class SiteConfigResponse(SiteConfigPayload):
+    updated_at: datetime | None = None
+    updated_by_id: int | None = None
+
+
+def get_default_site_config() -> SiteConfigPayload:
+    """Return factory-default theme and Hebrew all-pages CMS configuration."""
+    return SiteConfigPayload()

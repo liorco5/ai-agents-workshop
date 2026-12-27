@@ -23,6 +23,7 @@ from app.routers import (
     events,
     exports,
     media,
+    site_config,
     stats,
     users,
 )
@@ -81,6 +82,8 @@ def create_app() -> FastAPI:
     application.include_router(auth.router, prefix=api_prefix)
     application.include_router(media.router, prefix=api_prefix)
     application.include_router(exports.router, prefix=api_prefix)
+    application.include_router(site_config.public_site_config_router, prefix=api_prefix)
+    application.include_router(site_config.admin_site_config_router, prefix=api_prefix)
     application.include_router(stats.public_stats_router, prefix=api_prefix)
     application.include_router(stats.union_stats_router, prefix=api_prefix)
     application.include_router(stats.admin_stats_router, prefix=api_prefix)

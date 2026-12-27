@@ -11,6 +11,7 @@ import {
   Gift,
   Home,
   KeyRound,
+  Palette,
   PauseCircle,
   PlayCircle,
   Plus,
@@ -49,6 +50,7 @@ import {
   verifyVoucher,
   type PasswordResetResult,
 } from '../api/portal';
+import { SiteCmsEditor } from '../components/admin/SiteCmsEditor';
 import { ConfirmModal } from '../components/common/ConfirmModal';
 import { ImageUploader } from '../components/common/ImageUploader';
 import { EmptyState, TableSkeleton } from '../components/common/Skeleton';
@@ -77,6 +79,7 @@ import type {
 
 type AdminSection =
   | 'dashboard'
+  | 'cms'
   | 'campuses'
   | 'users'
   | 'content'
@@ -86,6 +89,7 @@ type AdminSection =
 
 const VALID_SECTIONS = new Set<AdminSection>([
   'dashboard',
+  'cms',
   'campuses',
   'users',
   'content',
@@ -310,6 +314,11 @@ export function AdminDashboardPage() {
       id: 'dashboard',
       label: 'דשבורד מערכת',
       icon: <BarChart3 className="h-4 w-4" />,
+    },
+    {
+      id: 'cms',
+      label: 'עיצוב ותוכן האתר',
+      icon: <Palette className="h-4 w-4" />,
     },
     {
       id: 'campuses',
@@ -1783,6 +1792,10 @@ export function AdminDashboardPage() {
                   </div>
                 </div>
               </div>
+            )}
+            {/* SITE DESIGN & CONTENT CMS */}
+            {activeTab === 'cms' && (
+              <SiteCmsEditor campaigns={campaigns} benefits={benefits} />
             )}
           </>
         )}

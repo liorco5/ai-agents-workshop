@@ -842,3 +842,108 @@ def test_production_hardening_health_security_rate_limit_passwords_terms_and_csv
     assert "ניסיונות" in limited.json()["detail"]
 
 
+def test_site_config_cms_public_admin_rbac_and_reset(client: TestClient):
+    # 1. Public GET returns rich Hebrew defaults immediately on fresh DB
+    pub0 = client.get("/api/v1/site-config")
+    assert pub0.status_code == 200
+    data0 = pub0.json()
+    assert data0["theme"]["primary_color"] == "#6C3DFF"
+    assert data0["theme"]["dark_band_color"] == "#13111C"
+    assert data0["theme"]["accent_color"] == "#C8FF00"
+    assert data0["theme"]["canvas_color"] == "#F8F6F3"
+    assert data0["theme"]["hero_style"] == "diagonal"
+    assert data0["theme"]["show_marquee"] is True
+    assert "המכללה האקדמית תל אביב-יפו" in data0["pages"]["landing"]["hero_badge"]
+    assert len(data0["pages"]["landing"]["how_it_works_steps"]) >= 3
+    assert len(data0["pages"]["legal"]["terms_sections"]) >= 4
+
+    # 2. Regular student and union_manager are blocked (403) from PUT & reset
+    admin = _login_admin(client)
+    mta = _get_or_activate_campus(client, admin["access_token"], "mta")
+    student = _register_student(
+        client, full_name="דנה כהן", email="dana.cms@mta.ac.il", campus_id=mta["id"]
+    )
+    union_user = _register_student(
+        client, full_name="רון אגודה", email="ron.cms@mta.ac.il", campus_id=mta["id"]
+    )
+    assert (
+        client.patch(
+            f"/api/v1/users/{union_user['student']['id']}/role",
+            headers=_auth(admin["access_token"]),
+            json={"role": "union_manager", "campus_id": mta["id"]},
+        ).status_code
+        == 200
+    )
+    union_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "ron.cms@mta.ac.il", "password": "StrongPass123"},
+    ).json()
+
+    payload = {"theme": data0["theme"], "pages": data0["pages"]}
+    for token in (student["access_token"], union_login["access_token"]):
+        assert (
+            client.put(
+                "/api/v1/admin/site-config",
+                headers=_auth(token),
+                json=payload,
+            ).status_code
+            == 403
+        )
+        assert (
+            client.post(
+                "/api/v1/admin/site-config/reset",
+                headers=_auth(token),
+            ).status_code
+            == 403
+        )
+
+    # 3. Super admin updates theme tokens, landing copy, and legal terms
+    payload["theme"]["primary_color"] = "#2563EB"
+    payload["theme"]["accent_color"] = "#FF6B4A"
+    payload["theme"]["hero_style"] = "bold_dark"
+    payload["theme"]["show_marquee"] = False
+    payload["pages"]["landing"]["hero_title"] = "כותרת מותאמת מה-CMS בקמפוס"
+    payload["pages"]["legal"]["terms_title"] = "תקנון מותאם אישית — 2026"
+
+    upd = client.put(
+        "/api/v1/admin/site-config",
+        headers=_auth(admin["access_token"]),
+        json=payload,
+    )
+    assert upd.status_code == 200
+    updated_data = upd.json()
+    assert updated_data["theme"]["primary_color"] == "#2563EB"
+    assert updated_data["theme"]["hero_style"] == "bold_dark"
+    assert updated_data["theme"]["show_marquee"] is False
+    assert updated_data["pages"]["landing"]["hero_title"] == "כותרת מותאמת מה-CMS בקמפוס"
+    assert updated_data["pages"]["legal"]["terms_title"] == "תקנון מותאם אישית — 2026"
+    assert updated_data["updated_at"] is not None
+
+    # Public GET reflects published changes immediately
+    pub1 = client.get("/api/v1/site-config").json()
+    assert pub1["theme"]["primary_color"] == "#2563EB"
+    assert pub1["pages"]["landing"]["hero_title"] == "כותרת מותאמת מה-CMS בקמפוס"
+    assert pub1["pages"]["legal"]["terms_title"] == "תקנון מותאם אישית — 2026"
+
+    # 4. Reset restores factory defaults and logs to AuditLog
+    reset_resp = client.post(
+        "/api/v1/admin/site-config/reset",
+        headers=_auth(admin["access_token"]),
+    )
+    assert reset_resp.status_code == 200
+    reset_data = reset_resp.json()
+    assert reset_data["theme"]["primary_color"] == "#6C3DFF"
+    assert reset_data["theme"]["hero_style"] == "diagonal"
+    assert reset_data["theme"]["show_marquee"] is True
+    assert "אקדמית ת״א-יפו" in reset_data["pages"]["landing"]["hero_title"]
+
+    logs = client.get(
+        "/api/v1/admin/audit-logs",
+        headers=_auth(admin["access_token"]),
+    ).json()
+    actions = [entry["action"] for entry in logs["items"]]
+    assert "site_config.update" in actions
+    assert "site_config.reset" in actions
+
+
+
