@@ -62,6 +62,16 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("ADMIN_PASSWORD", "admin_password"),
     )
 
+    # Multi-Agent Gemini LLM configuration (optional at boot; graceful error if missing at run time)
+    gemini_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("GEMINI_API_KEY", "gemini_api_key"),
+    )
+    gemini_model: str = Field(
+        default="gemini-2.5-flash",
+        validation_alias=AliasChoices("GEMINI_MODEL", "gemini_model"),
+    )
+
     # Default business configuration
     default_campus: str = "המכללה האקדמית תל אביב-יפו"
     default_campaign_threshold: int = 50

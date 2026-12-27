@@ -14,6 +14,7 @@ from app.db.migrations import ensure_schema_upgrades
 from app.db.seed import seed_initial_data
 import app.models  # noqa: F401 - ensures SQLAlchemy registers all models
 from app.routers import (
+    agents,
     announcements,
     auth,
     benefits,
@@ -84,6 +85,7 @@ def create_app() -> FastAPI:
     application.include_router(exports.router, prefix=api_prefix)
     application.include_router(site_config.public_site_config_router, prefix=api_prefix)
     application.include_router(site_config.admin_site_config_router, prefix=api_prefix)
+    application.include_router(agents.router, prefix=api_prefix)
     application.include_router(stats.public_stats_router, prefix=api_prefix)
     application.include_router(stats.union_stats_router, prefix=api_prefix)
     application.include_router(stats.admin_stats_router, prefix=api_prefix)

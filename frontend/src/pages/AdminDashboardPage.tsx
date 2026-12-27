@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import {
   Ban,
   BarChart3,
+  Bot,
   Building2,
   CheckCircle2,
   ClipboardList,
@@ -50,6 +51,7 @@ import {
   verifyVoucher,
   type PasswordResetResult,
 } from '../api/portal';
+import { AiCommandCenter } from '../components/admin/AiCommandCenter';
 import { SiteCmsEditor } from '../components/admin/SiteCmsEditor';
 import { ConfirmModal } from '../components/common/ConfirmModal';
 import { ImageUploader } from '../components/common/ImageUploader';
@@ -79,6 +81,7 @@ import type {
 
 type AdminSection =
   | 'dashboard'
+  | 'agents'
   | 'cms'
   | 'campuses'
   | 'users'
@@ -89,6 +92,7 @@ type AdminSection =
 
 const VALID_SECTIONS = new Set<AdminSection>([
   'dashboard',
+  'agents',
   'cms',
   'campuses',
   'users',
@@ -314,6 +318,11 @@ export function AdminDashboardPage() {
       id: 'dashboard',
       label: 'דשבורד מערכת',
       icon: <BarChart3 className="h-4 w-4" />,
+    },
+    {
+      id: 'agents',
+      label: 'מרכז הסוכנים (AI)',
+      icon: <Bot className="h-4 w-4" />,
     },
     {
       id: 'cms',
@@ -1793,6 +1802,14 @@ export function AdminDashboardPage() {
                 </div>
               </div>
             )}
+            {/* MULTI-AGENT AI COMMAND CENTER */}
+            {activeTab === 'agents' && (
+              <AiCommandCenter
+                campaigns={campaigns}
+                onDataMutated={reloadCoreData}
+              />
+            )}
+
             {/* SITE DESIGN & CONTENT CMS */}
             {activeTab === 'cms' && (
               <SiteCmsEditor campaigns={campaigns} benefits={benefits} />

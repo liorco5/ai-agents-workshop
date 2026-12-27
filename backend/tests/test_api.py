@@ -946,4 +946,274 @@ def test_site_config_cms_public_admin_rbac_and_reset(client: TestClient):
     assert "site_config.reset" in actions
 
 
+def test_multi_agent_orchestrator_rbac_trace_and_hitl_approval(client: TestClient):
+    from app.agents.llm import set_llm_provider_override
+
+    admin = _login_admin(client)
+    mta = _get_or_activate_campus(client, admin["access_token"], "mta")
+
+    # Create student & union_manager to verify strict super_admin-only RBAC
+    student = _register_student(
+        client, full_name="יעל בר", email="yael.ai@mta.ac.il", campus_id=mta["id"]
+    )
+    union_user = _register_student(
+        client, full_name="עידו אגודה", email="ido.ai@mta.ac.il", campus_id=mta["id"]
+    )
+    assert (
+        client.patch(
+            f"/api/v1/users/{union_user['student']['id']}/role",
+            headers=_auth(admin["access_token"]),
+            json={"role": "union_manager", "campus_id": mta["id"]},
+        ).status_code
+        == 200
+    )
+    union_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "ido.ai@mta.ac.il", "password": "StrongPass123"},
+    ).json()
+
+    # 1. Non-admins are strictly blocked (403)
+    for token in (student["access_token"], union_login["access_token"]):
+        assert (
+            client.get("/api/v1/admin/agents/roster", headers=_auth(token)).status_code
+            == 403
+        )
+        assert (
+            client.post(
+                "/api/v1/admin/agents/runs",
+                headers=_auth(token),
+                json={"mission_prompt": "סרוק את המערכת"},
+            ).status_code
+            == 403
+        )
+        assert (
+            client.get("/api/v1/admin/agents/runs", headers=_auth(token)).status_code
+            == 403
+        )
+
+    # 2. Graceful degradation when GEMINI_API_KEY is not configured
+    class _UnconfiguredLLM:
+        model_name = "gemini-2.5-flash"
+
+        def is_configured(self) -> bool:
+            return False
+
+        async def generate_json(self, **kwargs):
+            raise AssertionError("Should not invoke LLM when unconfigured")
+
+    set_llm_provider_override(_UnconfiguredLLM())
+    try:
+        roster_missing = client.get(
+            "/api/v1/admin/agents/roster", headers=_auth(admin["access_token"])
+        )
+        assert roster_missing.status_code == 200
+        rm = roster_missing.json()
+        assert rm["llm_ready"] is False
+        assert "GEMINI_API_KEY" in rm["llm_message"]
+        assert len(rm["agents"]) == 5
+        roles = {a["role"] for a in rm["agents"]}
+        assert roles == {
+            "chief_orchestrator",
+            "market_research_agent",
+            "negotiation_agent",
+            "content_marketing_agent",
+            "ops_analytics_agent",
+        }
+
+        missing_run = client.post(
+            "/api/v1/admin/agents/runs",
+            headers=_auth(admin["access_token"]),
+            json={"mission_prompt": "סרוק את המערכת"},
+        )
+        assert missing_run.status_code == 503
+        assert "GEMINI_API_KEY" in missing_run.json()["detail"]
+    finally:
+        set_llm_provider_override(None)
+
+    # 3. Deterministic Mocked-LLM Supervisor-Worker Execution
+    class _MockGeminiProvider:
+        model_name = "gemini-2.5-flash-mock"
+
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def is_configured(self) -> bool:
+            return True
+
+        async def generate_json(self, *, agent_role: str, system_prompt: str, user_prompt: str):
+            self.calls.append(agent_role)
+            if agent_role == "chief_orchestrator" and "delegations" in user_prompt:
+                return {
+                    "objective": "סקירה תפעולית ופרסום הודעת אגודה ושדרוג עמוד הבית",
+                    "reasoning": "נפעיל את סוכן התפעול ולאחריו את סוכן התוכן והשיווק.",
+                    "delegations": [
+                        {
+                            "agent_role": "ops_analytics_agent",
+                            "task_brief": "בצע סקירת קמפיינים ושיעור מימוש",
+                            "priority": 1,
+                        },
+                        {
+                            "agent_role": "content_marketing_agent",
+                            "task_brief": "נסח הודעת אגודה ועדכון קופי ל-Hero",
+                            "priority": 2,
+                        },
+                    ],
+                }
+            if agent_role == "ops_analytics_agent":
+                return {
+                    "summary": "נמצאו קמפיינים פעילים עם התקדמות חיובית בקמפוס.",
+                    "findings": ["קמפיין הכושר מוביל בביקוש", "כל ההטבות במלאי תקין"],
+                    "proposals": [
+                        {
+                            "proposal_type": "ops_action",
+                            "title": "מעקב מלאי הטבות שבועי",
+                            "payload": {
+                                "priority": "medium",
+                                "metric_highlight": "מלאי תקין בכל ההטבות",
+                                "recommended_steps": ["בדיקת מלאי ביום ראשון"],
+                            },
+                        }
+                    ],
+                }
+            if agent_role == "content_marketing_agent":
+                return {
+                    "summary": "נוסחה הודעת אגודה חדשה והצעה לשדרוג כותרת עמוד הבית.",
+                    "findings": ["הודגשה הבעת עניין ללא התחייבות"],
+                    "proposals": [
+                        {
+                            "proposal_type": "announcement_draft",
+                            "title": "קמפיין כושר חדש לסטודנטים במכללה!",
+                            "payload": {
+                                "title": "קמפיין כושר חדש לסטודנטים במכללה!",
+                                "body": "הצטרפו להבעת עניין ללא התחייבות כדי שנשיג מחיר קבוצתי מיוחד ביפו.",
+                                "tag": "רכישה קבוצתית",
+                                "pinned": True,
+                            },
+                        },
+                        {
+                            "proposal_type": "cms_update",
+                            "title": "שדרוג כותרת ה-Hero בעמוד הבית",
+                            "payload": {
+                                "landing": {
+                                    "hero_title": "קונים חכם יחד במכללה האקדמית תל אביב-יפו.",
+                                }
+                            },
+                        },
+                    ],
+                }
+            # Chief Orchestrator synthesis phase
+            return {
+                "executive_summary": "תקציר מנהלים: צוות הסוכנים סקר את נתוני האמת והכין 3 הצעות לאישור אנושי.",
+                "quality_note": "התוצרים נבדקו ואומתו מול נתוני PostgreSQL.",
+            }
+
+    mock_llm = _MockGeminiProvider()
+    set_llm_provider_override(mock_llm)
+    try:
+        run_resp = client.post(
+            "/api/v1/admin/agents/runs",
+            headers=_auth(admin["access_token"]),
+            json={"mission_prompt": "הפק דוח תפעולי, הודעת אגודה ושדרוג עמוד הבית"},
+        )
+        assert run_resp.status_code == 201
+        run_data = run_resp.json()
+        assert run_data["status"] == "awaiting_approval"
+        assert "תקציר מנהלים" in run_data["executive_summary"]
+        assert len(run_data["steps_trace"]) == 4  # plan + 2 delegates + synthesize
+        assert [s["agent_role"] for s in run_data["steps_trace"]] == [
+            "chief_orchestrator",
+            "ops_analytics_agent",
+            "content_marketing_agent",
+            "chief_orchestrator",
+        ]
+        assert len(run_data["proposals"]) == 3
+
+        # Verify GET runs list & single run detail persistence
+        runs_list = client.get(
+            "/api/v1/admin/agents/runs", headers=_auth(admin["access_token"])
+        )
+        assert runs_list.status_code == 200
+        assert any(r["id"] == run_data["id"] for r in runs_list.json())
+
+        run_detail = client.get(
+            f"/api/v1/admin/agents/runs/{run_data['id']}",
+            headers=_auth(admin["access_token"]),
+        )
+        assert run_detail.status_code == 200
+        assert run_detail.json()["id"] == run_data["id"]
+
+        # 4. HITL Approval Side Effects: Announcement + CMS Update + Reject Ops Action
+        prop_by_type = {p["proposal_type"]: p for p in run_data["proposals"]}
+
+        # Approve announcement_draft -> real Announcement created on MTA Notice Board
+        ann_approve = client.post(
+            f"/api/v1/admin/agents/proposals/{prop_by_type['announcement_draft']['id']}/approve",
+            headers=_auth(admin["access_token"]),
+            json={},
+        )
+        assert ann_approve.status_code == 200
+        assert ann_approve.json()["proposal"]["status"] == "approved"
+        assert ann_approve.json()["created_entity_id"] is not None
+
+        announcements = client.get(
+            "/api/v1/announcements", params={"campus_id": mta["id"]}
+        ).json()
+        assert any(
+            a["title"] == "קמפיין כושר חדש לסטודנטים במכללה!" for a in announcements
+        )
+
+        # Approve cms_update with inline override -> real SiteConfig updated immediately
+        cms_approve = client.post(
+            f"/api/v1/admin/agents/proposals/{prop_by_type['cms_update']['id']}/approve",
+            headers=_auth(admin["access_token"]),
+            json={
+                "payload_override": {
+                    "landing": {
+                        "hero_title": "כוח סטודנטים מאושר HITL — האקדמית ת״א-יפו",
+                    }
+                }
+            },
+        )
+        assert cms_approve.status_code == 200
+        assert cms_approve.json()["proposal"]["status"] == "approved"
+
+        site_cfg = client.get("/api/v1/site-config").json()
+        assert (
+            site_cfg["pages"]["landing"]["hero_title"]
+            == "כוח סטודנטים מאושר HITL — האקדמית ת״א-יפו"
+        )
+
+        # Reject ops_action -> run advances automatically to 'completed'
+        ops_reject = client.post(
+            f"/api/v1/admin/agents/proposals/{prop_by_type['ops_action']['id']}/reject",
+            headers=_auth(admin["access_token"]),
+        )
+        assert ops_reject.status_code == 200
+        assert ops_reject.json()["proposal"]["status"] == "rejected"
+        assert ops_reject.json()["run_status"] == "completed"
+
+        # Roster counts reflect real handled tasks
+        roster_after = client.get(
+            "/api/v1/admin/agents/roster", headers=_auth(admin["access_token"])
+        ).json()
+        assert roster_after["total_runs"] == 1
+        assert roster_after["pending_proposals_count"] == 0
+        counts_by_role = {a["role"]: a["tasks_handled"] for a in roster_after["agents"]}
+        assert counts_by_role["chief_orchestrator"] == 1
+        assert counts_by_role["ops_analytics_agent"] == 1
+        assert counts_by_role["content_marketing_agent"] == 1
+
+        # Audit log recorded run creation, approvals, and rejection
+        audit_items = client.get(
+            "/api/v1/admin/audit-logs", headers=_auth(admin["access_token"])
+        ).json()["items"]
+        audit_actions = [item["action"] for item in audit_items]
+        assert "agent.run.create" in audit_actions
+        assert "agent.proposal.approve" in audit_actions
+        assert "agent.proposal.reject" in audit_actions
+    finally:
+        set_llm_provider_override(None)
+
+
+
 

@@ -156,3 +156,77 @@ def ensure_schema_upgrades(db_engine: Engine) -> None:
                     """
                 )
             )
+
+        # Ensure Multi-Agent persistence tables (agent_runs, agent_proposals) exist idempotently
+        if dialect == "postgresql":
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS agent_runs (
+                        id SERIAL PRIMARY KEY,
+                        triggered_by_id INTEGER NULL REFERENCES students(id) ON DELETE SET NULL,
+                        mission_prompt TEXT NOT NULL,
+                        status VARCHAR(32) NOT NULL DEFAULT 'running',
+                        chief_plan_json TEXT NOT NULL DEFAULT '{}',
+                        steps_trace_json TEXT NOT NULL DEFAULT '[]',
+                        executive_summary TEXT NOT NULL DEFAULT '',
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        completed_at TIMESTAMPTZ NULL
+                    )
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS agent_proposals (
+                        id SERIAL PRIMARY KEY,
+                        run_id INTEGER NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+                        agent_role VARCHAR(64) NOT NULL,
+                        proposal_type VARCHAR(48) NOT NULL,
+                        title VARCHAR(240) NOT NULL,
+                        payload_json TEXT NOT NULL DEFAULT '{}',
+                        status VARCHAR(32) NOT NULL DEFAULT 'pending',
+                        reviewed_by_id INTEGER NULL REFERENCES students(id) ON DELETE SET NULL,
+                        reviewed_at TIMESTAMPTZ NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """
+                )
+            )
+        else:
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS agent_runs (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        triggered_by_id INTEGER NULL REFERENCES students(id) ON DELETE SET NULL,
+                        mission_prompt TEXT NOT NULL,
+                        status VARCHAR(32) NOT NULL DEFAULT 'running',
+                        chief_plan_json TEXT NOT NULL DEFAULT '{}',
+                        steps_trace_json TEXT NOT NULL DEFAULT '[]',
+                        executive_summary TEXT NOT NULL DEFAULT '',
+                        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        completed_at DATETIME NULL
+                    )
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS agent_proposals (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        run_id INTEGER NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+                        agent_role VARCHAR(64) NOT NULL,
+                        proposal_type VARCHAR(48) NOT NULL,
+                        title VARCHAR(240) NOT NULL,
+                        payload_json TEXT NOT NULL DEFAULT '{}',
+                        status VARCHAR(32) NOT NULL DEFAULT 'pending',
+                        reviewed_by_id INTEGER NULL REFERENCES students(id) ON DELETE SET NULL,
+                        reviewed_at DATETIME NULL,
+                        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """
+                )
+            )

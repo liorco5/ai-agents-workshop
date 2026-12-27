@@ -341,3 +341,93 @@ export interface SiteConfigResponse extends SiteConfigPayload {
   updated_at: string | null;
   updated_by_id: number | null;
 }
+
+export type AgentRunStatus =
+  | 'running'
+  | 'awaiting_approval'
+  | 'completed'
+  | 'failed';
+
+export type AgentProposalType =
+  | 'announcement_draft'
+  | 'cms_update'
+  | 'benefit_draft'
+  | 'merchant_outreach'
+  | 'ops_action';
+
+export type AgentProposalStatus = 'pending' | 'approved' | 'rejected';
+
+export interface AgentRosterItem {
+  role: string;
+  hebrew_title: string;
+  short_label: string;
+  responsibility: string;
+  is_supervisor: boolean;
+  capabilities: string[];
+  status: 'ready' | 'missing_api_key';
+  tasks_handled: number;
+}
+
+export interface AgentRosterResponse {
+  llm_ready: boolean;
+  llm_model: string;
+  llm_message: string;
+  total_runs: number;
+  pending_proposals_count: number;
+  agents: AgentRosterItem[];
+}
+
+export interface AgentStepTrace {
+  step_index: number;
+  phase: 'plan' | 'delegate' | 'synthesize';
+  agent_role: string;
+  hebrew_title: string;
+  input: string;
+  output: string;
+  findings?: string[];
+  delegated_roles?: string[];
+  proposals_count?: number;
+  duration_ms: number;
+}
+
+export interface AgentProposal {
+  id: number;
+  run_id: number;
+  agent_role: string;
+  agent_hebrew_title: string;
+  proposal_type: AgentProposalType;
+  title: string;
+  payload: Record<string, unknown>;
+  status: AgentProposalStatus;
+  reviewed_by_id: number | null;
+  reviewed_at: string | null;
+  created_at: string;
+}
+
+export interface AgentRun {
+  id: number;
+  triggered_by_id: number | null;
+  mission_prompt: string;
+  status: AgentRunStatus;
+  chief_plan: {
+    objective?: string;
+    reasoning?: string;
+    delegations?: Array<{
+      agent_role: string;
+      task_brief: string;
+      priority: number;
+    }>;
+  };
+  steps_trace: AgentStepTrace[];
+  executive_summary: string;
+  created_at: string;
+  completed_at: string | null;
+  proposals: AgentProposal[];
+}
+
+export interface ProposalActionResponse {
+  proposal: AgentProposal;
+  execution_message: string;
+  created_entity_id: number | string | null;
+  run_status: AgentRunStatus;
+}
