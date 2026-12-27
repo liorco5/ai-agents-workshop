@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import {
   BarChart3,
   Calendar,
+  Download,
   Edit3,
   Gift,
   Home,
@@ -21,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { listCampaigns } from '../api/campaigns';
+import { resolveMediaUrl } from '../api/client';
 import {
   createAnnouncement,
   createBenefit,
@@ -28,6 +30,7 @@ import {
   deleteAnnouncement,
   deleteBenefit,
   deleteEvent,
+  downloadCsvExport,
   fetchUnionStats,
   listAnnouncements,
   listBenefits,
@@ -49,6 +52,7 @@ import {
   type SidebarNavItem,
 } from '../components/layout/PortalLayout';
 import { VoucherStatusBadge } from '../components/portal/DigitalVoucherModal';
+import { QrCameraScanner } from '../components/portal/QrCameraScanner';
 import { useAuth } from '../context/authContextStore';
 import { useToast } from '../context/toastStore';
 import type {
@@ -423,15 +427,16 @@ export function UnionCmsPage() {
     }
   };
 
-  // --- QR Verification ---
-  const handleVerifyVoucher = async (markRedeemed: boolean) => {
-    if (!verifyCode.trim()) return;
+  // --- QR Verification & CSV Export ---
+  const handleVerifyVoucher = async (markRedeemed: boolean, overrideCode?: string) => {
+    const rawCode = (overrideCode ?? verifyCode).trim();
+    if (!rawCode) return;
+    if (overrideCode) setVerifyCode(rawCode);
     setIsSaving(true);
     try {
-      const trimmed = verifyCode.trim();
-      const payload = trimmed.startsWith('SPV1.')
-        ? { qr_token: trimmed, mark_redeemed: markRedeemed }
-        : { order_code: trimmed.toUpperCase(), mark_redeemed: markRedeemed };
+      const payload = rawCode.startsWith('SPV1.')
+        ? { qr_token: rawCode, mark_redeemed: markRedeemed }
+        : { order_code: rawCode.toUpperCase(), mark_redeemed: markRedeemed };
       const res = await verifyVoucher(payload);
       setVerifyResult(res);
       if (res.valid) {
@@ -448,6 +453,15 @@ export function UnionCmsPage() {
       toast.error(err instanceof Error ? err.message : 'שגיאה באימות השובר');
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleExportCsv = async (kind: 'campaigns' | 'redemptions') => {
+    try {
+      await downloadCsvExport(kind);
+      toast.success('קובץ ה-CSV הורד בהצלחה (מוכן לפתיחה ב-Excel)');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'שגיאה בייצוא הנתונים');
     }
   };
 
@@ -541,7 +555,7 @@ export function UnionCmsPage() {
                   className="rounded-3xl p-7 text-white shadow-md"
                   style={{
                     backgroundImage: bannerImageUrl
-                      ? `linear-gradient(125deg, ${primaryColor}EE, ${secondaryColor}CC), url(${bannerImageUrl})`
+                      ? `linear-gradient(125deg, ${primaryColor}EE, ${secondaryColor}CC), url(${resolveMediaUrl(bannerImageUrl)})`
                       : `linear-gradient(125deg, ${primaryColor}, ${secondaryColor})`,
                     backgroundSize: 'cover',
                     backgroundPosition: 'center',
@@ -734,7 +748,7 @@ export function UnionCmsPage() {
                     className="relative overflow-hidden rounded-3xl border border-[#EAE6DF] p-8 text-white shadow-lg"
                     style={{
                       backgroundImage: bannerImageUrl
-                        ? `linear-gradient(125deg, ${primaryColor}EE 0%, ${secondaryColor}D9 62%, ${primaryColor}99 100%), url(${bannerImageUrl})`
+                        ? `linear-gradient(125deg, ${primaryColor}EE 0%, ${secondaryColor}D9 62%, ${primaryColor}99 100%), url(${resolveMediaUrl(bannerImageUrl)})`
                         : `linear-gradient(125deg, ${primaryColor} 0%, ${secondaryColor} 100%)`,
                       backgroundSize: 'cover',
                       backgroundPosition: 'center',
@@ -1159,14 +1173,25 @@ export function UnionCmsPage() {
             {/* CAMPUS CAMPAIGNS */}
             {activeTab === 'campaigns' && (
               <div className="space-y-4">
-                <h2 className="text-xl font-black text-[#0F0F17]">
-                  מעקב קמפיינים וביקוש סטודנטיאלי ({campaigns.length})
-                </h2>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-xl font-black text-[#0F0F17]">
+                    מעקב קמפיינים וביקוש סטודנטיאלי ({campaigns.length})
+                  </h2>
+                  <button
+                    id="union-export-campaigns-csv"
+                    type="button"
+                    onClick={() => void handleExportCsv('campaigns')}
+                    className="sp-btn-secondary inline-flex items-center gap-2 px-4 py-2 text-xs cursor-pointer"
+                  >
+                    <Download className="h-4 w-4 text-[#6C3DFF]" />
+                    <span>ייצוא משתתפי קמפיינים (CSV)</span>
+                  </button>
+                </div>
                 <div className="grid gap-5 md:grid-cols-2">
                   {campaigns.map((c) => (
                     <article key={c.id} className="sp-card p-5 space-y-3">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="rounded-full bg-[#EDE7FF] px-3 py-0.5 text-xs font-extrabold text-[#6C3DFF]">
+                        <span className="rounded-full bg-[#EDE7FF] px-3 py-0.5 text-xs font-extrabold text-[#5B2EE6]">
                           {c.category}
                         </span>
                         <StatusBadge status={c.status} />
@@ -1189,18 +1214,31 @@ export function UnionCmsPage() {
             {/* CAMPUS QR VERIFICATION PANEL */}
             {activeTab === 'verify' && (
               <div className="space-y-6">
-                <div className="sp-card p-6">
-                  <div className="flex items-center gap-2">
-                    <QrCode className="h-5 w-5 text-[#6C3DFF]" />
-                    <h2 className="text-lg font-black text-[#0F0F17]">
-                      אימות ומימוש שוברי QR — {student.campus}
-                    </h2>
+                <div className="sp-card space-y-4 p-6">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <QrCode className="h-5 w-5 text-[#6C3DFF]" />
+                        <h2 className="text-lg font-black text-[#0F0F17]">
+                          אימות ומימוש שוברי QR — {student.campus}
+                        </h2>
+                      </div>
+                      <p className="mt-1 text-xs text-[#525266]">
+                        סרקו שובר QR ישירות ממצלמת הטלפון או הזינו קוד הזמנה ידנית לבדיקת
+                        תוקף ומימוש מיידי.
+                      </p>
+                    </div>
                   </div>
-                  <p className="mt-1 text-xs text-slate-500">
-                    הזינו קוד הזמנה (SP-XXXX-XX) או אסימון QR של סטודנט בקמפוס
-                    שלכם לבדיקת תוקף או מימוש מיידי.
-                  </p>
-                  <div className="mt-4 flex flex-wrap gap-2.5">
+
+                  {/* Live Camera QR Scanner */}
+                  <QrCameraScanner
+                    disabled={isSaving}
+                    onScan={(decoded) => {
+                      void handleVerifyVoucher(false, decoded);
+                    }}
+                  />
+
+                  <div className="flex flex-wrap gap-2.5 pt-1">
                     <input
                       id="union-verify-input"
                       dir="ltr"
@@ -1229,10 +1267,10 @@ export function UnionCmsPage() {
                   </div>
                   {verifyResult && (
                     <div
-                      className={`mt-4 rounded-2xl border p-4 text-sm font-bold ${
+                      className={`rounded-2xl border p-4 text-sm font-bold ${
                         verifyResult.valid
                           ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                          : 'border-red-200 bg-red-50 text-[#EF4444]'
+                          : 'border-red-200 bg-red-50 text-[#DC2626]'
                       }`}
                     >
                       <p>{verifyResult.message}</p>
@@ -1240,7 +1278,9 @@ export function UnionCmsPage() {
                         <p className="mt-1 text-xs font-medium">
                           {verifyResult.redemption.benefit_title} •{' '}
                           {verifyResult.redemption.student_name} •{' '}
-                          {verifyResult.redemption.order_code}
+                          <span dir="ltr" className="font-mono">
+                            {verifyResult.redemption.order_code}
+                          </span>
                         </p>
                       )}
                     </div>
@@ -1249,10 +1289,19 @@ export function UnionCmsPage() {
 
                 {/* Recent Campus Vouchers Table */}
                 <div className="sp-card overflow-hidden">
-                  <div className="border-b border-[#EAE6DF] px-6 py-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAE6DF] px-6 py-4">
                     <h3 className="text-base font-black text-[#0F0F17]">
                       שוברי הקמפוס ({redemptions.length})
                     </h3>
+                    <button
+                      id="union-export-redemptions-csv"
+                      type="button"
+                      onClick={() => void handleExportCsv('redemptions')}
+                      className="sp-btn-secondary inline-flex items-center gap-2 px-4 py-2 text-xs cursor-pointer"
+                    >
+                      <Download className="h-4 w-4 text-[#6C3DFF]" />
+                      <span>ייצוא יומן שוברים (CSV)</span>
+                    </button>
                   </div>
                   {redemptions.length === 0 ? (
                     <div className="p-8 text-center text-sm text-slate-500">

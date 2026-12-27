@@ -2,12 +2,14 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 import logging
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from app.agents.hooks import register_agent_hooks
 from app.core.config import get_settings
-from app.core.database import Base, SessionLocal, engine
+from app.core.database import Base, SessionLocal, engine, get_db
 from app.db.migrations import ensure_schema_upgrades
 from app.db.seed import seed_initial_data
 import app.models  # noqa: F401 - ensures SQLAlchemy registers all models
@@ -19,6 +21,7 @@ from app.routers import (
     campuses,
     demands,
     events,
+    exports,
     media,
     stats,
     users,
@@ -51,10 +54,20 @@ def create_app() -> FastAPI:
         version=settings.app_version,
         description=(
             "Student Power Production API — Multi-tenant Hebrew RTL student platform "
-            "with strict 3-role RBAC, Digital QR Vouchers, Media Upload, Live Stats, and Audit Logs."
+            "with strict 3-role RBAC, Digital QR Vouchers, Persistent Media, CSV Exports, and Audit Logs."
         ),
         lifespan=lifespan,
     )
+
+    @application.middleware("http")
+    async def security_headers_middleware(request: Request, call_next) -> Response:
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault(
+            "Referrer-Policy", "strict-origin-when-cross-origin"
+        )
+        return response
 
     application.add_middleware(
         CORSMiddleware,
@@ -67,6 +80,7 @@ def create_app() -> FastAPI:
     api_prefix = "/api/v1"
     application.include_router(auth.router, prefix=api_prefix)
     application.include_router(media.router, prefix=api_prefix)
+    application.include_router(exports.router, prefix=api_prefix)
     application.include_router(stats.public_stats_router, prefix=api_prefix)
     application.include_router(stats.union_stats_router, prefix=api_prefix)
     application.include_router(stats.admin_stats_router, prefix=api_prefix)
@@ -80,9 +94,24 @@ def create_app() -> FastAPI:
     application.include_router(users.users_router, prefix=api_prefix)
     application.include_router(users.admin_router, prefix=api_prefix)
 
-    @application.get("/health", tags=["System"])
-    def health_check() -> dict[str, str]:
+    def _verify_db_health(db: Session) -> dict[str, str]:
+        try:
+            db.execute(text("SELECT 1"))
+        except Exception as exc:
+            logger.exception("Database health check failed")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Database connectivity check failed",
+            ) from exc
         return {"status": "ok", "service": settings.app_name, "version": settings.app_version}
+
+    @application.get("/health", tags=["System"])
+    def health_check(db: Session = Depends(get_db)) -> dict[str, str]:
+        return _verify_db_health(db)
+
+    @application.get(f"{api_prefix}/health", tags=["System"])
+    def api_health_check(db: Session = Depends(get_db)) -> dict[str, str]:
+        return _verify_db_health(db)
 
     return application
 

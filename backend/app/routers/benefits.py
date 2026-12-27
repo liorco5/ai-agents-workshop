@@ -3,6 +3,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
+from app.core.rate_limit import rate_limit
 from app.models.benefit import Benefit, VoucherRedemption, VoucherStatus
 from app.models.campus import Campus
 from app.models.student import Student, UserRole
@@ -347,9 +348,18 @@ def list_redemptions(
     )
 
 
+_verify_limit = rate_limit(
+    "redemptions_verify",
+    max_requests=30,
+    window_seconds=60,
+    detail="בוצעו יותר מדי בקשות אימות שוברים. אנא המתינו רגע ונסו שוב.",
+)
+
+
 @redemptions_router.post(
     "/verify",
     response_model=VoucherVerifyResponse,
+    dependencies=[Depends(_verify_limit)],
     summary="Verify and optionally redeem a voucher by order_code or qr_token (campus-scoped for union_manager)",
 )
 def verify_redemption(

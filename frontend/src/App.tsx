@@ -1,14 +1,25 @@
-import { useEffect } from 'react';
-import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import {
+  BrowserRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from 'react-router-dom';
+import { Loader2 } from 'lucide-react';
+import { subscribeServerWaking, subscribeUnauthorized } from './api/client';
 import { RoleGuard } from './components/routing/RoleGuard';
 import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
+import { useToast } from './context/toastStore';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { AuthPage } from './pages/AuthPage';
 import { ForbiddenPage } from './pages/ForbiddenPage';
 import { LandingPage } from './pages/LandingPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { PrivacyPage } from './pages/PrivacyPage';
 import { StudentPortalPage } from './pages/StudentPortalPage';
+import { TermsPage } from './pages/TermsPage';
 import { UnionCmsPage } from './pages/UnionCmsPage';
 
 function ScrollToTop() {
@@ -19,17 +30,59 @@ function ScrollToTop() {
   return null;
 }
 
+function ServerWakeBanner() {
+  const [isWaking, setIsWaking] = useState(false);
+
+  useEffect(() => {
+    return subscribeServerWaking(setIsWaking);
+  }, []);
+
+  if (!isWaking) return null;
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="fixed inset-x-3 bottom-4 z-[110] mx-auto flex max-w-md items-center justify-center gap-2.5 rounded-2xl border border-[#DDD6FE] bg-white/95 px-4 py-3 text-sm font-extrabold text-[#5B2EE6] shadow-2xl backdrop-blur-md"
+    >
+      <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#6C3DFF]" />
+      <span>השרת מתעורר, עוד רגע אנחנו בפנים...</span>
+    </div>
+  );
+}
+
+function SessionExpiryListener() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const toast = useToast();
+
+  useEffect(() => {
+    return subscribeUnauthorized(() => {
+      toast.info('פג תוקף החיבור, אנא התחבר/י מחדש');
+      if (location.pathname !== '/login' && location.pathname !== '/register') {
+        navigate('/login', { replace: true });
+      }
+    });
+  }, [navigate, location.pathname, toast]);
+
+  return null;
+}
+
 export function App() {
   return (
     <ToastProvider>
       <AuthProvider>
         <BrowserRouter>
           <ScrollToTop />
+          <SessionExpiryListener />
+          <ServerWakeBanner />
           <Routes>
-            {/* 1. Public Area */}
+            {/* 1. Public Area & Legal Compliance Pages */}
             <Route path="/" element={<LandingPage />} />
             <Route path="/login" element={<AuthPage initialMode="login" />} />
             <Route path="/register" element={<AuthPage initialMode="register" />} />
+            <Route path="/terms" element={<TermsPage />} />
+            <Route path="/privacy" element={<PrivacyPage />} />
 
             {/* 2. Authenticated Campus Portal (students never see management links; managers see discreet account-bound link) */}
             <Route

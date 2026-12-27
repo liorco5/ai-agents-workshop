@@ -15,6 +15,7 @@ import {
   Users,
 } from 'lucide-react';
 import { getHomeRouteForRole } from '../api/auth';
+import { resolveMediaUrl } from '../api/client';
 import { fetchPublicStats, listBenefits, listCampuses } from '../api/portal';
 import { BrandLogo } from '../components/common/BrandLogo';
 import { useAuth } from '../context/authContextStore';
@@ -448,7 +449,7 @@ export function LandingPage() {
                         className="relative h-32 p-5 text-white"
                         style={{
                           backgroundImage: campus.banner_image_url
-                            ? `linear-gradient(125deg, ${campus.primary_color}EE, ${campus.secondary_color}CC), url(${campus.banner_image_url})`
+                            ? `linear-gradient(125deg, ${campus.primary_color}EE, ${campus.secondary_color}CC), url(${resolveMediaUrl(campus.banner_image_url)})`
                             : `linear-gradient(135deg, ${campus.primary_color} 0%, ${campus.secondary_color} 100%)`,
                           backgroundSize: 'cover',
                           backgroundPosition: 'center',
@@ -547,6 +548,18 @@ export function LandingPage() {
             subtitle="כוח הקנייה של הסטודנטים • הבעת עניין אינה התחייבות לרכישה"
           />
           <div className="flex flex-wrap items-center gap-4 text-sm font-bold text-[#525266]">
+            <Link
+              to="/terms"
+              className="inline-flex min-h-[44px] items-center px-1 hover:text-[#6C3DFF]"
+            >
+              תקנון ותנאי שימוש
+            </Link>
+            <Link
+              to="/privacy"
+              className="inline-flex min-h-[44px] items-center px-1 hover:text-[#6C3DFF]"
+            >
+              מדיניות פרטיות
+            </Link>
             {isAuthenticated ? (
               <Link
                 to={dashboardHref}

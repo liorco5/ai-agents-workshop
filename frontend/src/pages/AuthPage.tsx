@@ -46,6 +46,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,6 +54,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
     fullName?: string;
     email?: string;
     password?: string;
+    terms?: string;
   }>({});
 
   useEffect(() => {
@@ -109,6 +111,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
       fullName?: string;
       email?: string;
       password?: string;
+      terms?: string;
     } = {};
 
     const trimmedEmail = email.trim();
@@ -122,6 +125,9 @@ export function AuthPage({ initialMode }: AuthPageProps) {
       }
       if (password.length < 6) {
         nextFieldErrors.password = 'הסיסמה חייבת להכיל לפחות 6 תווים';
+      }
+      if (!acceptedTerms) {
+        nextFieldErrors.terms = 'יש לאשר את תקנון השימוש ומדיניות הפרטיות';
       }
       if (campuses.length > 0 && !activeCampus) {
         setError('יש לבחור מוסד לימודים');
@@ -149,6 +155,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
           password,
           campus_id: activeCampus?.id,
           campus: activeCampus?.name,
+          accepted_terms: acceptedTerms,
         });
         toast.success(`החשבון נוצר בהצלחה! ברוכים הבאים, ${user.full_name}`);
         navigate(getHomeRouteForRole(user.role), { replace: true });
@@ -428,6 +435,53 @@ export function AuthPage({ initialMode }: AuthPageProps) {
                 </p>
               )}
             </div>
+
+            {mode === 'register' && (
+              <div>
+                <label className="flex items-start gap-2.5 rounded-2xl border border-[#EAE6DF] bg-white px-3.5 py-3 text-xs font-semibold leading-relaxed text-[#525266] cursor-pointer">
+                  <input
+                    id="auth-accept-terms"
+                    type="checkbox"
+                    checked={acceptedTerms}
+                    aria-invalid={Boolean(fieldErrors.terms)}
+                    aria-describedby={fieldErrors.terms ? 'auth-terms-err' : undefined}
+                    onChange={(e) => {
+                      setAcceptedTerms(e.target.checked);
+                      if (fieldErrors.terms) {
+                        setFieldErrors((prev) => ({ ...prev, terms: undefined }));
+                      }
+                    }}
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[#6C3DFF]"
+                  />
+                  <span>
+                    אני מאשר/ת את{' '}
+                    <Link
+                      to="/terms"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-extrabold text-[#5B2EE6] underline hover:text-[#6C3DFF]"
+                    >
+                      תקנון השימוש
+                    </Link>{' '}
+                    ואת{' '}
+                    <Link
+                      to="/privacy"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-extrabold text-[#5B2EE6] underline hover:text-[#6C3DFF]"
+                    >
+                      מדיניות הפרטיות
+                    </Link>{' '}
+                    של Student Power.
+                  </span>
+                </label>
+                {fieldErrors.terms && (
+                  <p id="auth-terms-err" className="mt-1 text-xs font-semibold text-[#DC2626]">
+                    {fieldErrors.terms}
+                  </p>
+                )}
+              </div>
+            )}
 
             {error && (
               <div

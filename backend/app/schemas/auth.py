@@ -11,6 +11,7 @@ class StudentRegister(BaseModel):
     password: str = Field(..., min_length=6, max_length=128)
     campus: str | None = Field(default=None, min_length=2, max_length=150)
     campus_id: int | None = None
+    accepted_terms: bool = False
 
 
 class StudentLogin(BaseModel):
@@ -20,6 +21,18 @@ class StudentLogin(BaseModel):
 
 class ProfileUpdate(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=120)
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=128)
+    new_password: str = Field(..., min_length=6, max_length=128)
+
+
+class PasswordResetResponse(BaseModel):
+    user_id: int
+    email: EmailStr
+    temporary_password: str
+    message: str
 
 
 class StudentResponse(BaseModel):

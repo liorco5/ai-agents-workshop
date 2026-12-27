@@ -7,13 +7,23 @@ import {
   type LoginPayload,
   type RegisterPayload,
 } from '../api/auth';
-import { getStoredToken, setStoredToken } from '../api/client';
+import {
+  getStoredToken,
+  setStoredToken,
+  subscribeUnauthorized,
+} from '../api/client';
 import type { Student } from '../types';
 import { AuthContext } from './authContextStore';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [student, setStudent] = useState<Student | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+
+  useEffect(() => {
+    return subscribeUnauthorized(() => {
+      setStudent(null);
+    });
+  }, []);
 
   useEffect(() => {
     let active = true;

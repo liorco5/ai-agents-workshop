@@ -94,3 +94,35 @@ def ensure_schema_upgrades(db_engine: Engine) -> None:
                     text("UPDATE campuses SET code = :code WHERE id = :id"),
                     {"code": slug, "id": cid},
                 )
+
+        # Ensure persistent media_assets table exists idempotently
+        if dialect == "postgresql":
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS media_assets (
+                        id SERIAL PRIMARY KEY,
+                        content_type VARCHAR(64) NOT NULL,
+                        data BYTEA NOT NULL,
+                        filename VARCHAR(255) NOT NULL DEFAULT 'upload',
+                        uploaded_by_id INTEGER NULL REFERENCES students(id) ON DELETE SET NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """
+                )
+            )
+        else:
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS media_assets (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        content_type VARCHAR(64) NOT NULL,
+                        data BLOB NOT NULL,
+                        filename VARCHAR(255) NOT NULL DEFAULT 'upload',
+                        uploaded_by_id INTEGER NULL REFERENCES students(id) ON DELETE SET NULL,
+                        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """
+                )
+            )

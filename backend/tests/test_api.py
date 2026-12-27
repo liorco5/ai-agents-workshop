@@ -7,6 +7,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
 from app.core.database import Base, get_db
+from app.core.rate_limit import reset_rate_limits
 from app.db.migrations import ensure_schema_upgrades
 from app.db.seed import seed_initial_data
 from app.main import app
@@ -14,6 +15,7 @@ from app.main import app
 
 @pytest.fixture()
 def client(tmp_path: Path):
+    reset_rate_limits()
     db_file = tmp_path / "test_student_power.db"
     test_engine = create_engine(
         f"sqlite:///{db_file}",
@@ -45,6 +47,7 @@ def client(tmp_path: Path):
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+    reset_rate_limits()
     test_engine.dispose()
     if db_file.exists():
         os.remove(db_file)
@@ -70,8 +73,14 @@ def _register_student(
     email: str,
     campus_id: int | None = None,
     password: str = "StrongPass123",
+    accepted_terms: bool = True,
 ) -> dict:
-    payload: dict = {"full_name": full_name, "email": email, "password": password}
+    payload: dict = {
+        "full_name": full_name,
+        "email": email,
+        "password": password,
+        "accepted_terms": accepted_terms,
+    }
     if campus_id is not None:
         payload["campus_id"] = campus_id
     resp = client.post("/api/v1/auth/register", json=payload)
@@ -460,7 +469,14 @@ def test_benefit_max_per_user_qr_verification_revocation_and_media_upload(
         files={"file": ("banner.png", png_bytes, "image/png")},
     )
     assert ok_upload.status_code == 201
-    assert ok_upload.json()["url"].startswith("data:image/png;base64,")
+    uploaded_url = ok_upload.json()["url"]
+    assert uploaded_url.startswith("/api/v1/media/")
+
+    fetched_media = client.get(uploaded_url)
+    assert fetched_media.status_code == 200
+    assert fetched_media.content == png_bytes
+    assert fetched_media.headers["content-type"] == "image/png"
+    assert "immutable" in fetched_media.headers.get("cache-control", "")
 
 
 def test_legacy_schema_upgrade_is_idempotent(tmp_path: Path):
@@ -636,4 +652,171 @@ def test_live_stats_endpoints_and_inactive_benefit_visibility(client: TestClient
     assert paused_benefit["id"] not in public_ids
     assert paused_benefit["id"] not in student_ids
     assert paused_benefit["id"] in admin_ids
+
+
+def test_production_hardening_health_security_rate_limit_passwords_terms_and_csv(
+    client: TestClient,
+):
+    # 1. DB-backed /api/v1/health and security response headers
+    health = client.get("/api/v1/health")
+    assert health.status_code == 200
+    assert health.json()["status"] == "ok"
+    assert health.headers.get("x-content-type-options") == "nosniff"
+    assert health.headers.get("x-frame-options") == "DENY"
+    assert health.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
+
+    # 2. Terms & Privacy checkbox enforced on backend
+    no_terms = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "ללא אישור",
+            "email": "noterms@mta.ac.il",
+            "password": "StrongPass123",
+            "accepted_terms": False,
+        },
+    )
+    assert no_terms.status_code == 400
+    assert "תקנון" in no_terms.json()["detail"]
+
+    admin = _login_admin(client)
+    campuses = client.get("/api/v1/campuses").json()
+    mta = next(c for c in campuses if c["code"] == "mta")
+
+    # 3. Persistent MediaAsset: spoofed bytes rejected (400), >2MB rejected (413), valid PNG persisted
+    assert (
+        client.post(
+            "/api/v1/media/upload",
+            headers=_auth(admin["access_token"]),
+            files={"file": ("fake.png", b"not-a-png-header", "image/png")},
+        ).status_code
+        == 400
+    )
+    oversize_png = b"\x89PNG\r\n\x1a\n" + (b"\x00" * (2 * 1024 * 1024 + 10))
+    assert (
+        client.post(
+            "/api/v1/media/upload",
+            headers=_auth(admin["access_token"]),
+            files={"file": ("huge.png", oversize_png, "image/png")},
+        ).status_code
+        == 413
+    )
+
+    # 4. Self-service password change & Super Admin one-time password reset
+    student = _register_student(
+        client,
+        full_name="אור לוי",
+        email="or.levi@mta.ac.il",
+        campus_id=mta["id"],
+        password="OldPassword123",
+    )
+
+    # Wrong current password rejected
+    assert (
+        client.post(
+            "/api/v1/auth/change-password",
+            headers=_auth(student["access_token"]),
+            json={"current_password": "WrongPassword", "new_password": "NewPassword456"},
+        ).status_code
+        == 400
+    )
+
+    # Valid password change succeeds -> old password fails, new password works
+    changed = client.post(
+        "/api/v1/auth/change-password",
+        headers=_auth(student["access_token"]),
+        json={"current_password": "OldPassword123", "new_password": "NewPassword456"},
+    )
+    assert changed.status_code == 200
+    assert (
+        client.post(
+            "/api/v1/auth/login",
+            json={"email": "or.levi@mta.ac.il", "password": "OldPassword123"},
+        ).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/api/v1/auth/login",
+            json={"email": "or.levi@mta.ac.il", "password": "NewPassword456"},
+        ).status_code
+        == 200
+    )
+
+    # Super Admin generates one-time temp password (logged to AuditLog)
+    reset_resp = client.post(
+        f"/api/v1/users/{student['student']['id']}/reset-password",
+        headers=_auth(admin["access_token"]),
+    )
+    assert reset_resp.status_code == 200
+    temp_pw = reset_resp.json()["temporary_password"]
+    assert len(temp_pw) == 12
+
+    assert (
+        client.post(
+            "/api/v1/auth/login",
+            json={"email": "or.levi@mta.ac.il", "password": temp_pw},
+        ).status_code
+        == 200
+    )
+    audit_actions = {
+        row["action"]
+        for row in client.get(
+            "/api/v1/admin/audit-logs", headers=_auth(admin["access_token"])
+        ).json()["items"]
+    }
+    assert "user.password_change" in audit_actions
+    assert "user.password_reset" in audit_actions
+
+    # 5. Hebrew UTF-8 BOM CSV exports (student blocked 403; admin succeeds with BOM + Hebrew headers)
+    benefits = client.get("/api/v1/benefits", params={"campus_id": mta["id"]}).json()
+    voucher = client.post(
+        f"/api/v1/benefits/{benefits[0]['id']}/claim",
+        headers=_auth(student["access_token"]),
+    ).json()
+
+    assert (
+        client.get(
+            "/api/v1/exports/campaigns.csv", headers=_auth(student["access_token"])
+        ).status_code
+        == 403
+    )
+    assert (
+        client.get(
+            "/api/v1/exports/redemptions.csv", headers=_auth(student["access_token"])
+        ).status_code
+        == 403
+    )
+
+    camp_csv = client.get(
+        "/api/v1/exports/campaigns.csv", headers=_auth(admin["access_token"])
+    )
+    assert camp_csv.status_code == 200
+    assert camp_csv.content.startswith(b"\xef\xbb\xbf")
+    assert "כותרת קמפיין" in camp_csv.content.decode("utf-8-sig")
+
+    red_csv = client.get(
+        "/api/v1/exports/redemptions.csv", headers=_auth(admin["access_token"])
+    )
+    assert red_csv.status_code == 200
+    assert red_csv.content.startswith(b"\xef\xbb\xbf")
+    red_text = red_csv.content.decode("utf-8-sig")
+    assert "קוד הזמנה" in red_text
+    assert voucher["order_code"] in red_text
+
+    # 6. Rate limiting on /auth/login returns 429 + Retry-After + Hebrew message
+    reset_rate_limits()
+    for _ in range(10):
+        resp = client.post(
+            "/api/v1/auth/login",
+            json={"email": "or.levi@mta.ac.il", "password": "BadPassword"},
+        )
+        assert resp.status_code == 401
+    limited = client.post(
+        "/api/v1/auth/login",
+        json={"email": "or.levi@mta.ac.il", "password": "BadPassword"},
+    )
+    assert limited.status_code == 429
+    assert "retry-after" in limited.headers
+    assert "ניסיונות" in limited.json()["detail"]
+
 

@@ -1,5 +1,6 @@
 import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { Image as ImageIcon, Loader2, Trash2, Upload } from 'lucide-react';
+import { resolveMediaUrl } from '../../api/client';
 import { uploadMediaImage } from '../../api/portal';
 import { useToast } from '../../context/toastStore';
 
@@ -10,7 +11,7 @@ interface ImageUploaderProps {
   placeholder?: string;
 }
 
-const MAX_BYTES = 3 * 1024 * 1024;
+const MAX_BYTES = 2 * 1024 * 1024;
 const ALLOWED_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
 export function ImageUploader({
@@ -30,7 +31,7 @@ export function ImageUploader({
       return;
     }
     if (file.size > MAX_BYTES) {
-      toast.error('גודל התמונה חורג מהמותר (מקסימום 3MB)');
+      toast.error('גודל התמונה חורג מהמותר (מקסימום 2MB)');
       return;
     }
 
@@ -38,7 +39,7 @@ export function ImageUploader({
     try {
       const uploadedUrl = await uploadMediaImage(file);
       onChange(uploadedUrl);
-      toast.success('התמונה הועלתה בהצלחה');
+      toast.success('התמונה נשמרה בהצלחה בשרת');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'שגיאה בהעלאת התמונה');
     } finally {
@@ -58,6 +59,9 @@ export function ImageUploader({
     const file = e.dataTransfer.files?.[0];
     if (file) await processFile(file);
   };
+
+  const isUploadedAsset =
+    value.startsWith('/api/v1/media/') || value.startsWith('data:image/');
 
   return (
     <div className="space-y-2.5">
@@ -88,7 +92,7 @@ export function ImageUploader({
           type="button"
           disabled={isUploading}
           onClick={() => fileRef.current?.click()}
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-extrabold text-[#6C3DFF] shadow-xs border border-[#EAE6DF] transition-colors hover:bg-[#EDE7FF] cursor-pointer"
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#EAE6DF] bg-white px-4 py-2 text-xs font-extrabold text-[#5B2EE6] shadow-xs transition-colors hover:bg-[#EDE7FF] cursor-pointer"
         >
           {isUploading ? (
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -99,20 +103,20 @@ export function ImageUploader({
         </button>
         <p className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#525266]">
           <ImageIcon className="h-3 w-3" />
-          <span>PNG / JPG / WEBP עד 3MB</span>
+          <span>PNG / JPG / WEBP עד 2MB • נשמר קבוע במסד הנתונים</span>
         </p>
       </div>
 
       {/* Direct URL Input + Clear */}
       <div className="flex items-center gap-2">
         <input
-          type="url"
+          type="text"
           dir="ltr"
-          value={value.startsWith('data:image/') ? '' : value}
+          value={isUploadedAsset ? '' : value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={
-            value.startsWith('data:image/')
-              ? 'תמונה הועלתה מהמכשיר (אפשר להדביק URL חלופי)'
+            isUploadedAsset
+              ? 'תמונה נשמרה מהמכשיר (אפשר להדביק URL חלופי)'
               : placeholder
           }
           aria-label="קישור חיצוני לתמונה"
@@ -124,7 +128,7 @@ export function ImageUploader({
             onClick={() => onChange('')}
             aria-label="הסר תמונה"
             title="הסר תמונה"
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[#EAE6DF] bg-white text-[#525266] hover:bg-red-50 hover:text-[#EF4444] cursor-pointer"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[#EAE6DF] bg-white text-[#525266] hover:bg-red-50 hover:text-[#DC2626] cursor-pointer"
           >
             <Trash2 className="h-4 w-4" />
           </button>
@@ -134,7 +138,7 @@ export function ImageUploader({
       {value && (
         <div className="overflow-hidden rounded-2xl border border-[#EAE6DF] bg-[#F8F6F3]">
           <img
-            src={value}
+            src={resolveMediaUrl(value)}
             alt="תצוגה מקדימה של התמונה"
             className="max-h-40 w-full object-cover"
           />

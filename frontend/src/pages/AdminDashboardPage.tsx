@@ -6,8 +6,11 @@ import {
   Building2,
   CheckCircle2,
   ClipboardList,
+  Copy,
+  Download,
   Gift,
   Home,
+  KeyRound,
   PauseCircle,
   PlayCircle,
   Plus,
@@ -19,6 +22,7 @@ import {
   ShoppingBag,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import { listCampaigns } from '../api/campaigns';
 import {
@@ -29,18 +33,21 @@ import {
   deleteBenefit,
   deleteCampusSafe,
   deleteUser,
+  downloadCsvExport,
   fetchAdminOverview,
   fetchAuditLogs,
   listAllUsers,
   listBenefits,
   listCampuses,
   listRedemptions,
+  resetUserPassword,
   revokeVoucher,
   updateBenefit,
   updateCampus,
   updateUserRole,
   updateUserStatus,
   verifyVoucher,
+  type PasswordResetResult,
 } from '../api/portal';
 import { ConfirmModal } from '../components/common/ConfirmModal';
 import { ImageUploader } from '../components/common/ImageUploader';
@@ -51,6 +58,7 @@ import {
   type SidebarNavItem,
 } from '../components/layout/PortalLayout';
 import { VoucherStatusBadge } from '../components/portal/DigitalVoucherModal';
+import { QrCameraScanner } from '../components/portal/QrCameraScanner';
 import { useAuth } from '../context/authContextStore';
 import { useToast } from '../context/toastStore';
 import type {
@@ -64,6 +72,7 @@ import type {
   UserRole,
   VoucherRedemption,
   VoucherStatus,
+  VoucherVerifyResponse,
 } from '../types';
 
 type AdminSection =
@@ -122,6 +131,13 @@ export function AdminDashboardPage() {
   const [auditPageNum, setAuditPageNum] = useState(1);
   const [auditEntityFilter, setAuditEntityFilter] = useState('');
   const [auditActorFilter, setAuditActorFilter] = useState('');
+
+  // Admin QR Verify & One-Time Password Reset Modal
+  const [adminVerifyCode, setAdminVerifyCode] = useState('');
+  const [adminVerifyResult, setAdminVerifyResult] =
+    useState<VoucherVerifyResponse | null>(null);
+  const [passwordResetModal, setPasswordResetModal] =
+    useState<PasswordResetResult | null>(null);
 
   // Confirm Modal (supports typed match & reason)
   const [confirmModal, setConfirmModal] = useState<{
@@ -456,6 +472,46 @@ export function AdminDashboardPage() {
       toast.error(err instanceof Error ? err.message : 'שגיאה ביצירת ההטבה');
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleAdminVerifyVoucher = async (
+    markRedeemed: boolean,
+    overrideCode?: string,
+  ) => {
+    const rawCode = (overrideCode ?? adminVerifyCode).trim();
+    if (!rawCode) return;
+    if (overrideCode) setAdminVerifyCode(rawCode);
+    setIsSaving(true);
+    try {
+      const payload = rawCode.startsWith('SPV1.')
+        ? { qr_token: rawCode, mark_redeemed: markRedeemed }
+        : { order_code: rawCode.toUpperCase(), mark_redeemed: markRedeemed };
+      const res = await verifyVoucher(payload);
+      setAdminVerifyResult(res);
+      if (res.valid) {
+        toast.success(res.message);
+        if (markRedeemed && res.redemption) {
+          setRedemptions((prev) =>
+            prev.map((r) => (r.id === res.redemption!.id ? res.redemption! : r)),
+          );
+        }
+      } else {
+        toast.error(res.message);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'שגיאה באימות השובר');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleExportCsv = async (kind: 'campaigns' | 'redemptions') => {
+    try {
+      await downloadCsvExport(kind);
+      toast.success('קובץ ה-CSV הורד בהצלחה (מוכן לפתיחה ב-Excel)');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'שגיאה בייצוא הנתונים');
     }
   };
 
@@ -1040,28 +1096,49 @@ export function AdminDashboardPage() {
                                           <PlayCircle className="h-4 w-4" />
                                         )}
                                       </button>
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setConfirmModal({
-                                            title: 'מחיקת משתמש לצמיתות',
-                                            description: `האם למחוק לצמיתות את ${u.full_name} (${u.email})?`,
-                                            confirmLabel: 'מחק משתמש',
-                                            tone: 'danger',
-                                            onConfirm: async () => {
-                                              await deleteUser(u.id);
-                                              setUsers((prev) =>
-                                                prev.filter((x) => x.id !== u.id),
-                                              );
-                                              toast.success('המשתמש נמחק');
-                                            },
-                                          })
-                                        }
-                                        className="rounded-xl border border-red-200 bg-red-50 p-1.5 text-[#EF4444] hover:bg-red-100 cursor-pointer"
-                                        title="מחק משתמש"
-                                      >
-                                        <Trash2 className="h-4 w-4" />
-                                      </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setConfirmModal({
+                                              title: 'איפוס סיסמה חד-פעמי',
+                                              description: `פעולה זו תחליף את הסיסמה של ${u.full_name} (${u.email}) בסיסמה זמנית חד-פעמית ותתועד ביומן הביקורת.`,
+                                              confirmLabel: 'צור סיסמה זמנית',
+                                              tone: 'warning',
+                                              onConfirm: async () => {
+                                                const resetRes = await resetUserPassword(u.id);
+                                                setPasswordResetModal(resetRes);
+                                                toast.success('נוצרה סיסמה זמנית חד-פעמית');
+                                              },
+                                            })
+                                          }
+                                          className="rounded-xl border border-[#DDD6FE] bg-[#EDE7FF]/70 p-1.5 text-[#5B2EE6] hover:bg-[#EDE7FF] cursor-pointer"
+                                          title="איפוס סיסמה חד-פעמי"
+                                          aria-label={`איפוס סיסמה חד-פעמי עבור ${u.email}`}
+                                        >
+                                          <KeyRound className="h-4 w-4" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setConfirmModal({
+                                              title: 'מחיקת משתמש לצמיתות',
+                                              description: `האם למחוק לצמיתות את ${u.full_name} (${u.email})?`,
+                                              confirmLabel: 'מחק משתמש',
+                                              tone: 'danger',
+                                              onConfirm: async () => {
+                                                await deleteUser(u.id);
+                                                setUsers((prev) =>
+                                                  prev.filter((x) => x.id !== u.id),
+                                                );
+                                                toast.success('המשתמש נמחק');
+                                              },
+                                            })
+                                          }
+                                          className="rounded-xl border border-red-200 bg-red-50 p-1.5 text-[#EF4444] hover:bg-red-100 cursor-pointer"
+                                          title="מחק משתמש"
+                                        >
+                                          <Trash2 className="h-4 w-4" />
+                                        </button>
                                     </>
                                   )}
                                 </div>
@@ -1242,9 +1319,20 @@ export function AdminDashboardPage() {
 
                 {/* Campaigns Moderation */}
                 <div className="sp-card p-6 space-y-4">
-                  <h2 className="text-lg font-black text-[#0F0F17]">
-                    ניהול ומודרציה של קמפיינים ({campaigns.length})
-                  </h2>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h2 className="text-lg font-black text-[#0F0F17]">
+                      ניהול ומודרציה של קמפיינים ({campaigns.length})
+                    </h2>
+                    <button
+                      id="admin-export-campaigns-csv"
+                      type="button"
+                      onClick={() => void handleExportCsv('campaigns')}
+                      className="sp-btn-secondary inline-flex items-center gap-2 px-4 py-2 text-xs cursor-pointer"
+                    >
+                      <Download className="h-4 w-4 text-[#6C3DFF]" />
+                      <span>ייצוא משתתפי קמפיינים (CSV)</span>
+                    </button>
+                  </div>
                   <div className="grid gap-4 md:grid-cols-2">
                     {campaigns.map((c) => (
                       <div
@@ -1309,6 +1397,88 @@ export function AdminDashboardPage() {
             {/* VOUCHER & REDEMPTION OVERSIGHT */}
             {activeTab === 'vouchers' && (
               <div className="space-y-4">
+                {/* Live Camera QR Scanner & Manual Verification */}
+                <div className="sp-card space-y-4 p-6">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <QrCode className="h-5 w-5 text-[#6C3DFF]" />
+                        <h2 className="text-lg font-black text-[#0F0F17]">
+                          סריקת ואימות שוברי QR (כלל מוסדות)
+                        </h2>
+                      </div>
+                      <p className="mt-1 text-xs text-[#525266]">
+                        סרקו שובר סטודנט ממצלמת המכשיר או הזינו קוד הזמנה לאימות ומימוש מיידי.
+                      </p>
+                    </div>
+                    <button
+                      id="admin-export-redemptions-csv"
+                      type="button"
+                      onClick={() => void handleExportCsv('redemptions')}
+                      className="sp-btn-secondary inline-flex items-center gap-2 px-4 py-2 text-xs cursor-pointer"
+                    >
+                      <Download className="h-4 w-4 text-[#6C3DFF]" />
+                      <span>ייצוא יומן שוברים (CSV)</span>
+                    </button>
+                  </div>
+
+                  <QrCameraScanner
+                    disabled={isSaving}
+                    onScan={(decoded) => {
+                      void handleAdminVerifyVoucher(false, decoded);
+                    }}
+                  />
+
+                  <div className="flex flex-wrap gap-2.5 pt-1">
+                    <input
+                      id="admin-verify-input"
+                      dir="ltr"
+                      value={adminVerifyCode}
+                      onChange={(e) => setAdminVerifyCode(e.target.value)}
+                      placeholder="SP-XXXX-XX or SPV1...."
+                      className="sp-input max-w-sm text-left font-mono"
+                    />
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => void handleAdminVerifyVoucher(false)}
+                      className="sp-btn-secondary px-4 py-2.5 text-xs cursor-pointer"
+                    >
+                      בדיקת תוקף
+                    </button>
+                    <button
+                      id="admin-redeem-btn"
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => void handleAdminVerifyVoucher(true)}
+                      className="sp-btn-primary px-5 py-2.5 text-xs cursor-pointer"
+                    >
+                      אמת וסמן כמומש
+                    </button>
+                  </div>
+
+                  {adminVerifyResult && (
+                    <div
+                      className={`rounded-2xl border p-4 text-sm font-bold ${
+                        adminVerifyResult.valid
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                          : 'border-red-200 bg-red-50 text-[#DC2626]'
+                      }`}
+                    >
+                      <p>{adminVerifyResult.message}</p>
+                      {adminVerifyResult.redemption && (
+                        <p className="mt-1 text-xs font-medium">
+                          {adminVerifyResult.redemption.benefit_title} •{' '}
+                          {adminVerifyResult.redemption.student_name} •{' '}
+                          <span dir="ltr" className="font-mono">
+                            {adminVerifyResult.redemption.order_code}
+                          </span>
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+
                 <div className="sp-card grid gap-3 p-4 md:grid-cols-12">
                   <div className="relative md:col-span-8">
                     <Search className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -1590,13 +1760,13 @@ export function AdminDashboardPage() {
                       </p>
                     </div>
                     <div className="rounded-2xl border border-[#EAE6DF] bg-[#F8F6F3] p-4">
-                      <p className="text-xs font-bold text-slate-500">מדיניות העלאת תמונות</p>
+                      <p className="text-xs font-bold text-[#525266]">מדיניות העלאת תמונות</p>
                       <p className="mt-1 text-sm font-extrabold text-[#0F0F17]">
-                        PNG / JPG / WEBP • עד 3MB • מאומת JWT
+                        PNG / JPG / WEBP • עד 2MB • אחסון קבוע ב-PostgreSQL
                       </p>
                     </div>
                     <div className="rounded-2xl border border-[#EAE6DF] bg-[#F8F6F3] p-4">
-                      <p className="text-xs font-bold text-slate-500">אבטחת שוברי QR</p>
+                      <p className="text-xs font-bold text-[#525266]">אבטחת שוברי QR</p>
                       <p className="mt-1 text-sm font-extrabold text-[#0F0F17]">
                         חתימת HMAC-SHA256 + מניעת מימוש כפול
                       </p>
@@ -1608,6 +1778,85 @@ export function AdminDashboardPage() {
           </>
         )}
       </div>
+
+      {/* One-Time Temporary Password Modal */}
+      {passwordResetModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="temp-password-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F0F17]/60 p-4 backdrop-blur-xs"
+          onClick={() => setPasswordResetModal(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl border border-[#EAE6DF] bg-white p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <KeyRound className="h-5 w-5 text-[#6C3DFF]" />
+                <h2
+                  id="temp-password-modal-title"
+                  className="text-lg font-black text-[#0F0F17]"
+                >
+                  סיסמה זמנית חד-פעמית
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="סגור"
+                onClick={() => setPasswordResetModal(null)}
+                className="flex h-9 w-9 items-center justify-center rounded-xl text-[#525266] hover:bg-[#F8F6F3] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p className="text-xs leading-relaxed text-[#525266]">
+              הסיסמה הזמנית עבור{' '}
+              <span dir="ltr" className="font-mono font-bold text-[#0F0F17]">
+                {passwordResetModal.email}
+              </span>{' '}
+              מוצגת פעם אחת בלבד. העתיקו ומסרו אותה למשתמש/ת בבטחה.
+            </p>
+
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#DDD6FE] bg-[#EDE7FF]/60 px-4 py-3">
+              <span
+                id="admin-temp-password-value"
+                dir="ltr"
+                className="font-mono text-lg font-black tracking-wider text-[#0F0F17]"
+              >
+                {passwordResetModal.temporary_password}
+              </span>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(
+                      passwordResetModal.temporary_password,
+                    );
+                    toast.success('הסיסמה הזמנית הועתקה ללוח');
+                  } catch {
+                    toast.error('לא ניתן היה להעתיק');
+                  }
+                }}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-extrabold text-[#5B2EE6] shadow-xs hover:bg-[#F8F6F3] cursor-pointer"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                <span>העתק</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setPasswordResetModal(null)}
+              className="sp-btn-primary w-full py-2.5 text-sm cursor-pointer"
+            >
+              הבנתי, סגור חלון
+            </button>
+          </div>
+        </div>
+      )}
 
       {confirmModal && (
         <ConfirmModal

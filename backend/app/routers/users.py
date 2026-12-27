@@ -20,12 +20,13 @@ from app.schemas.auth import (
     AuditLogPageResponse,
     AuditLogResponse,
     CampusStatsItem,
+    PasswordResetResponse,
     StudentResponse,
     UserRoleUpdate,
     UserStatusUpdate,
 )
 from app.services.audit_service import record_audit
-from app.services.auth_service import serialize_student
+from app.services.auth_service import admin_reset_user_password, serialize_student
 
 users_router = APIRouter(prefix="/users", tags=["Users"])
 admin_router = APIRouter(prefix="/admin", tags=["Admin"])
@@ -207,6 +208,30 @@ def delete_user(
         details={"target_email": target_email},
     )
     db.commit()
+
+
+@users_router.post(
+    "/{user_id}/reset-password",
+    response_model=PasswordResetResponse,
+    summary="Generate a one-time temporary password for a locked-out user (super_admin only, audited)",
+)
+def reset_user_password(
+    user_id: int,
+    db: Session = Depends(get_db),
+    admin: Student = Depends(require_super_admin),
+) -> PasswordResetResponse:
+    user = db.get(Student, user_id)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="המשתמש המבוקש לא נמצא",
+        )
+    if user.id == admin.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="להחלפת הסיסמה האישית שלך השתמש/י באזור הפרופיל",
+        )
+    return admin_reset_user_password(db, admin=admin, target_user=user)
 
 
 @admin_router.get(

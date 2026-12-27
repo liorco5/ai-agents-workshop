@@ -15,7 +15,12 @@ import type {
   VoucherStatus,
   VoucherVerifyResponse,
 } from '../types';
-import { API_BASE_URL, apiRequest, getStoredToken } from './client';
+import {
+  API_BASE_URL,
+  apiRequest,
+  fetchWithColdStartRetry,
+  getStoredToken,
+} from './client';
 
 // --- Media Upload ---
 export async function uploadMediaImage(file: File): Promise<string> {
@@ -23,7 +28,7 @@ export async function uploadMediaImage(file: File): Promise<string> {
   formData.append('file', file);
 
   const token = getStoredToken();
-  const res = await fetch(`${API_BASE_URL}/media/upload`, {
+  const res = await fetchWithColdStartRetry(`${API_BASE_URL}/media/upload`, {
     method: 'POST',
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
     body: formData,
@@ -364,4 +369,52 @@ export function fetchAuditLogs(params?: {
   if (params?.actor_email?.trim()) qs.set('actor_email', params.actor_email.trim());
   const str = qs.toString();
   return apiRequest<AuditLogPage>(str ? `/admin/audit-logs?${str}` : '/admin/audit-logs');
+}
+
+export interface PasswordResetResult {
+  user_id: number;
+  email: string;
+  temporary_password: string;
+  message: string;
+}
+
+export function resetUserPassword(userId: number): Promise<PasswordResetResult> {
+  return apiRequest<PasswordResetResult>(`/users/${userId}/reset-password`, {
+    method: 'POST',
+  });
+}
+
+export async function downloadCsvExport(
+  kind: 'campaigns' | 'redemptions',
+): Promise<void> {
+  const token = getStoredToken();
+  const endpoint =
+    kind === 'campaigns' ? '/exports/campaigns.csv' : '/exports/redemptions.csv';
+  const filename =
+    kind === 'campaigns'
+      ? 'student-power-campaigns.csv'
+      : 'student-power-redemptions.csv';
+
+  const res = await fetchWithColdStartRetry(`${API_BASE_URL}${endpoint}`, {
+    method: 'GET',
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  });
+
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => null);
+    throw new Error(
+      (errBody && typeof errBody.detail === 'string' && errBody.detail) ||
+        'שגיאה בייצוא קובץ ה-CSV',
+    );
+  }
+
+  const blob = await res.blob();
+  const blobUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = blobUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
 }

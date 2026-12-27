@@ -8,6 +8,7 @@ import {
   Check,
   Gift,
   Home,
+  KeyRound,
   Loader2,
   MapPin,
   Megaphone,
@@ -16,6 +17,7 @@ import {
   QrCode,
   Save,
   Search,
+  Share2,
   Shield,
   ShoppingBag,
   Store,
@@ -25,7 +27,8 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { updateOwnProfile } from '../api/auth';
+import { changeOwnPassword, updateOwnProfile } from '../api/auth';
+import { resolveMediaUrl } from '../api/client';
 import {
   createDemandCampaign,
   joinCampaign,
@@ -118,9 +121,13 @@ export function StudentPortalPage() {
   const [demandNotes, setDemandNotes] = useState('');
   const [creatingDemand, setCreatingDemand] = useState(false);
 
-  // Profile Edit State
+  // Profile & Password Edit State
   const [profileNameDraft, setProfileNameDraft] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [changingPassword, setChangingPassword] = useState(false);
 
   const campus = student?.campus_info;
   const primaryColor = campus?.primary_color || '#6C3DFF';
@@ -334,10 +341,39 @@ export function StudentPortalPage() {
     }
   };
 
+  const handleChangePassword = async (e: FormEvent) => {
+    e.preventDefault();
+    if (newPassword.length < 6) {
+      toast.error('הסיסמה החדשה חייבת להכיל לפחות 6 תווים');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      toast.error('אימות הסיסמה החדשה אינו תואם');
+      return;
+    }
+    setChangingPassword(true);
+    try {
+      const res = await changeOwnPassword(currentPassword, newPassword);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      toast.success(res.message);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'שגיאה בעדכון הסיסמה');
+    } finally {
+      setChangingPassword(false);
+    }
+  };
+
+  const buildWhatsAppShareUrl = (text: string) =>
+    `https://wa.me/?text=${encodeURIComponent(text)}`;
+
   const renderBenefitCard = (benefit: Benefit) => {
     const isClaiming = claimingBenefitId === benefit.id;
     const isSoldOut =
       benefit.max_claims !== null && benefit.claimed_count >= benefit.max_claims;
+    const shareText = `מצאתי הטבת סטודנטים שווה ב-Student Power: ${benefit.title} אצל ${benefit.merchant_name} (${benefit.discount_label})! מצטרפים חינם ומקבלים שובר QR:\n${window.location.origin}/register`;
+
     return (
       <article
         key={benefit.id}
@@ -348,7 +384,7 @@ export function StudentPortalPage() {
           <div className="relative h-40 overflow-hidden bg-[#EDE7FF]">
             {benefit.image_url ? (
               <img
-                src={benefit.image_url}
+                src={resolveMediaUrl(benefit.image_url)}
                 alt={benefit.title}
                 className="h-full w-full object-cover"
               />
@@ -390,23 +426,35 @@ export function StudentPortalPage() {
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-3 border-t border-[#EAE6DF] px-5 py-4">
-          <div className="flex items-baseline gap-2 tabular-nums">
-            <span className="text-xl font-black text-[#0F0F17]">
-              {benefit.price === 0 ? 'חינם' : `₪${benefit.price.toLocaleString('he-IL')}`}
-            </span>
-            {benefit.original_price > benefit.price && (
-              <span className="text-xs font-semibold text-[#525266] line-through">
-                ₪{benefit.original_price.toLocaleString('he-IL')}
+        <div className="space-y-2.5 border-t border-[#EAE6DF] px-5 py-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-baseline gap-2 tabular-nums">
+              <span className="text-xl font-black text-[#0F0F17]">
+                {benefit.price === 0 ? 'חינם' : `₪${benefit.price.toLocaleString('he-IL')}`}
               </span>
-            )}
+              {benefit.original_price > benefit.price && (
+                <span className="text-xs font-semibold text-[#525266] line-through">
+                  ₪{benefit.original_price.toLocaleString('he-IL')}
+                </span>
+              )}
+            </div>
+            <a
+              href={buildWhatsAppShareUrl(shareText)}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`שתף בוואטסאפ את ההטבה ${benefit.title}`}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-extrabold text-[#047857] transition-colors hover:bg-emerald-100"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              <span>שתף בוואטסאפ</span>
+            </a>
           </div>
           <button
             id={`claim-benefit-btn-${benefit.id}`}
             type="button"
             disabled={isClaiming || isSoldOut}
             onClick={() => void handleClaimBenefit(benefit)}
-            className="sp-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs disabled:opacity-50 cursor-pointer"
+            className="sp-btn-primary inline-flex w-full items-center justify-center gap-1.5 px-4 py-2 text-xs disabled:opacity-50 cursor-pointer"
           >
             {isClaiming ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -422,6 +470,8 @@ export function StudentPortalPage() {
 
   const renderCampaignCard = (campaign: Campaign) => {
     const isBusy = busyCampaignId === campaign.id;
+    const shareText = `בואו נאגד כוח קנייה ב-Student Power! קמפיין: "${campaign.title}" (יעד עד ₪${campaign.target_budget.toLocaleString('he-IL')}). הבעת עניין בקליק ללא התחייבות:\n${window.location.origin}/register`;
+
     return (
       <article
         key={campaign.id}
@@ -458,28 +508,40 @@ export function StudentPortalPage() {
           </div>
         </div>
 
-        <button
-          id={`portal-campaign-btn-${campaign.id}`}
-          type="button"
-          disabled={isBusy}
-          onClick={() => void handleToggleCampaign(campaign)}
-          className={`mt-4 flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-extrabold transition-all cursor-pointer ${
-            campaign.is_joined
-              ? 'border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-              : 'sp-btn-primary'
-          }`}
-        >
-          {isBusy ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : campaign.is_joined ? (
-            <>
-              <Check className="h-3.5 w-3.5" />
-              <span>הצטרפת (לחצו לביטול עניין)</span>
-            </>
-          ) : (
-            <span>+1 הצטרף ללא התחייבות</span>
-          )}
-        </button>
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <button
+            id={`portal-campaign-btn-${campaign.id}`}
+            type="button"
+            disabled={isBusy}
+            onClick={() => void handleToggleCampaign(campaign)}
+            className={`flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-extrabold transition-all cursor-pointer ${
+              campaign.is_joined
+                ? 'border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                : 'sp-btn-primary'
+            }`}
+          >
+            {isBusy ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : campaign.is_joined ? (
+              <>
+                <Check className="h-3.5 w-3.5" />
+                <span>הצטרפת (לחצו לביטול עניין)</span>
+              </>
+            ) : (
+              <span>+1 הצטרף ללא התחייבות</span>
+            )}
+          </button>
+          <a
+            href={buildWhatsAppShareUrl(shareText)}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`שתף בוואטסאפ את הקמפיין ${campaign.title}`}
+            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-extrabold text-[#047857] transition-colors hover:bg-emerald-100"
+          >
+            <Share2 className="h-3.5 w-3.5" />
+            <span>שתף בוואטסאפ</span>
+          </a>
+        </div>
       </article>
     );
   };
@@ -552,7 +614,7 @@ export function StudentPortalPage() {
             className="relative overflow-hidden rounded-3xl border border-[#EAE6DF] p-7 text-white shadow-lg sm:p-9"
             style={{
               backgroundImage: campus?.banner_image_url
-                ? `linear-gradient(125deg, ${primaryColor}EE 0%, ${secondaryColor}D9 62%, ${primaryColor}99 100%), url(${campus.banner_image_url})`
+                ? `linear-gradient(125deg, ${primaryColor}EE 0%, ${secondaryColor}D9 62%, ${primaryColor}99 100%), url(${resolveMediaUrl(campus.banner_image_url)})`
                 : `linear-gradient(125deg, ${primaryColor} 0%, ${secondaryColor} 100%)`,
               backgroundSize: 'cover',
               backgroundPosition: 'center',
@@ -929,7 +991,7 @@ export function StudentPortalPage() {
                         </p>
                         {ann.image_url && (
                           <img
-                            src={ann.image_url}
+                            src={resolveMediaUrl(ann.image_url)}
                             alt={ann.title}
                             className="mt-4 max-h-64 w-full rounded-2xl object-cover"
                           />
@@ -964,7 +1026,7 @@ export function StudentPortalPage() {
                       <article key={ev.id} className="sp-card overflow-hidden">
                         {ev.image_url && (
                           <img
-                            src={ev.image_url}
+                            src={resolveMediaUrl(ev.image_url)}
                             alt={ev.title}
                             className="h-44 w-full object-cover"
                           />
@@ -1002,7 +1064,7 @@ export function StudentPortalPage() {
                     הפרופיל שלי
                   </h1>
                   <p className="mt-1 text-sm text-[#525266]">
-                    פרטי חשבון הסטודנט, סטטוס אימות אקדמי וסיכום פעילות.
+                    פרטי חשבון הסטודנט, סטטוס אימות אקדמי, שינוי שם והחלפת סיסמה.
                   </p>
                 </div>
 
@@ -1051,7 +1113,10 @@ export function StudentPortalPage() {
 
                   <form onSubmit={handleSaveProfile} className="space-y-4 pt-2">
                     <div>
-                      <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                      <label
+                        htmlFor="profile-fullname-input"
+                        className="mb-1.5 block text-xs font-bold text-[#0F0F17]"
+                      >
                         שם מלא לתצוגה על שוברי QR
                       </label>
                       <input
@@ -1075,6 +1140,89 @@ export function StudentPortalPage() {
                         <Save className="h-3.5 w-3.5" />
                       )}
                       <span>שמירת שינויים</span>
+                    </button>
+                  </form>
+                </div>
+
+                {/* Self-Service Password Change */}
+                <div className="sp-card p-6 space-y-4">
+                  <div className="flex items-center gap-2">
+                    <KeyRound className="h-5 w-5 text-[#6C3DFF]" />
+                    <h2 className="text-lg font-black text-[#0F0F17]">
+                      אבטחה והחלפת סיסמה
+                    </h2>
+                  </div>
+                  <p className="text-xs text-[#525266]">
+                    הזינו את הסיסמה הנוכחית ואת הסיסמה החדשה (לפחות 6 תווים).
+                  </p>
+                  <form onSubmit={handleChangePassword} className="space-y-3.5">
+                    <div>
+                      <label
+                        htmlFor="profile-current-password"
+                        className="mb-1 block text-xs font-bold text-[#0F0F17]"
+                      >
+                        סיסמה נוכחית
+                      </label>
+                      <input
+                        id="profile-current-password"
+                        type="password"
+                        required
+                        autoComplete="current-password"
+                        value={currentPassword}
+                        onChange={(e) => setCurrentPassword(e.target.value)}
+                        className="sp-input"
+                      />
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor="profile-new-password"
+                          className="mb-1 block text-xs font-bold text-[#0F0F17]"
+                        >
+                          סיסמה חדשה
+                        </label>
+                        <input
+                          id="profile-new-password"
+                          type="password"
+                          required
+                          minLength={6}
+                          autoComplete="new-password"
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          className="sp-input"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="profile-confirm-password"
+                          className="mb-1 block text-xs font-bold text-[#0F0F17]"
+                        >
+                          אימות סיסמה חדשה
+                        </label>
+                        <input
+                          id="profile-confirm-password"
+                          type="password"
+                          required
+                          minLength={6}
+                          autoComplete="new-password"
+                          value={confirmNewPassword}
+                          onChange={(e) => setConfirmNewPassword(e.target.value)}
+                          className="sp-input"
+                        />
+                      </div>
+                    </div>
+                    <button
+                      id="profile-change-password-btn"
+                      type="submit"
+                      disabled={changingPassword}
+                      className="sp-btn-secondary inline-flex items-center gap-2 px-5 py-2.5 text-xs cursor-pointer"
+                    >
+                      {changingPassword ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <KeyRound className="h-3.5 w-3.5" />
+                      )}
+                      <span>עדכון סיסמה</span>
                     </button>
                   </form>
                 </div>

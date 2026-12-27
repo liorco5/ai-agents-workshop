@@ -7,6 +7,7 @@ export interface RegisterPayload {
   password: string;
   campus?: string;
   campus_id?: number;
+  accepted_terms: boolean;
 }
 
 export interface LoginPayload {
@@ -48,5 +49,15 @@ export function updateOwnProfile(full_name: string): Promise<Student> {
   return apiRequest<Student>('/auth/me', {
     method: 'PATCH',
     body: JSON.stringify({ full_name }),
+  });
+}
+
+export function changeOwnPassword(
+  current_password: string,
+  new_password: string,
+): Promise<{ message: string }> {
+  return apiRequest<{ message: string }>('/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify({ current_password, new_password }),
   });
 }

@@ -5,6 +5,7 @@ from app.models.campaign import Campaign, CampaignStatus
 from app.models.campus import Campus
 from app.models.demand_request import DemandRequest
 from app.models.event import Event
+from app.models.media import MediaAsset
 from app.models.student import Student, User, UserRole
 
 __all__ = [
@@ -21,4 +22,5 @@ __all__ = [
     "VoucherRedemption",
     "VoucherStatus",
     "AuditLog",
+    "MediaAsset",
 ]

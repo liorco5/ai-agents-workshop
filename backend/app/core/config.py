@@ -65,7 +65,7 @@ class Settings(BaseSettings):
     # Default business configuration
     default_campus: str = "המכללה האקדמית תל אביב-יפו"
     default_campaign_threshold: int = 50
-    max_upload_bytes: int = 3 * 1024 * 1024  # 3 MB
+    max_upload_bytes: int = 2 * 1024 * 1024  # 2 MB
 
     @field_validator("database_url", mode="before")
     @classmethod

@@ -1,3 +1,5 @@
+import secrets
+import string
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
@@ -7,15 +9,20 @@ from app.models.campus import Campus
 from app.models.student import Student, UserRole
 from app.schemas.auth import (
     AuthTokenResponse,
+    LogoutResponse,
+    PasswordChangeRequest,
+    PasswordResetResponse,
     ProfileUpdate,
     StudentLogin,
     StudentRegister,
     StudentResponse,
 )
 from app.schemas.campus import CampusResponse
+from app.services.audit_service import record_audit
 
 ACADEMIC_EMAIL_SUFFIXES = (".ac.il", ".edu")
 DEFAULT_CAMPUS_NAME = "המכללה האקדמית תל אביב-יפו"
+_TEMP_PASS_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$"
 
 
 def _is_academic_email(email: str) -> bool:
@@ -50,6 +57,12 @@ def serialize_student(student: Student, db: Session | None = None) -> StudentRes
 
 def register_student(db: Session, payload: StudentRegister) -> AuthTokenResponse:
     """Register a new student account on an active Campus and issue an initial JWT token."""
+    if not payload.accepted_terms:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="יש לאשר את תקנון השימוש ומדיניות הפרטיות כדי להשלים את ההרשמה",
+        )
+
     normalized_email = payload.email.strip().lower()
 
     existing = db.scalar(select(Student).where(Student.email == normalized_email))
@@ -167,6 +180,75 @@ def update_own_profile(
     db.commit()
     db.refresh(student)
     return serialize_student(student, db)
+
+
+def change_own_password(
+    db: Session,
+    student: Student,
+    payload: PasswordChangeRequest,
+) -> LogoutResponse:
+    """Verify current password and update the authenticated user's password."""
+    if not verify_password(payload.current_password, student.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="הסיסמה הנוכחית שגויה",
+        )
+    if payload.new_password == payload.current_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="הסיסמה החדשה חייבת להיות שונה מהסיסמה הנוכחית",
+        )
+
+    student.password_hash = hash_password(payload.new_password)
+    db.add(student)
+    record_audit(
+        db,
+        actor=student,
+        action="user.password_change",
+        entity_type="user",
+        entity_id=student.id,
+        details={"email": student.email},
+    )
+    db.commit()
+    return LogoutResponse(message="הסיסמה עודכנה בהצלחה")
+
+
+def admin_reset_user_password(
+    db: Session,
+    *,
+    admin: Student,
+    target_user: Student,
+) -> PasswordResetResponse:
+    """Generate a one-time temporary password for a locked-out user and record an AuditLog entry."""
+    # Ensure at least one upper, lower, digit, and symbol for strong temporary password
+    parts = [
+        secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ"),
+        secrets.choice("abcdefghjkmnpqrstuvwxyz"),
+        secrets.choice(string.digits),
+        secrets.choice("!@#$"),
+        *[secrets.choice(_TEMP_PASS_ALPHABET) for _ in range(8)],
+    ]
+    secrets.SystemRandom().shuffle(parts)
+    temp_password = "".join(parts)
+
+    target_user.password_hash = hash_password(temp_password)
+    db.add(target_user)
+    record_audit(
+        db,
+        actor=admin,
+        action="user.password_reset",
+        entity_type="user",
+        entity_id=target_user.id,
+        details={"target_email": target_user.email},
+    )
+    db.commit()
+
+    return PasswordResetResponse(
+        user_id=target_user.id,
+        email=target_user.email,
+        temporary_password=temp_password,
+        message="נוצרה סיסמה זמנית חד-פעמית בהצלחה. מומלץ שהמשתמש יחליף אותה מיד לאחר ההתחברות.",
+    )
 
 
 def get_student_by_id(db: Session, student_id: int) -> Student | None:
