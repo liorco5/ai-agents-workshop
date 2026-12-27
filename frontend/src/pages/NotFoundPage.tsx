@@ -9,29 +9,38 @@ export function NotFoundPage() {
   const homeHref = isAuthenticated ? getHomeRouteForRole(student?.role) : '/';
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-[#F8F6F3] px-4 py-12 text-center">
-      <BrandLogo />
-      <div className="mt-8 w-full max-w-md rounded-3xl border border-[#EAE6DF] bg-white p-8 shadow-sm">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EDE7FF] text-[#6C3DFF]">
-          <Compass className="h-7 w-7" />
-        </div>
-        <p className="mt-4 text-xs font-extrabold tracking-wider text-[#6C3DFF]">
-          שגיאה 404
-        </p>
-        <h1 className="mt-1 text-2xl font-black text-[#0F0F17]">
-          העמוד שחיפשת לא נמצא
-        </h1>
-        <p className="mt-2 text-sm leading-relaxed text-slate-600">
-          ייתכן שהקישור השתנה או הוסר. ניתן לחזור למסך הראשי ולהמשיך משם.
-        </p>
-        <Link
-          to={homeHref}
-          className="sp-btn-primary mt-6 inline-flex items-center gap-2 px-6 py-3 text-sm"
-        >
-          <ArrowRight className="h-4 w-4" />
-          <span>חזרה לדף הראשי</span>
+    <div className="flex min-h-screen flex-col justify-between bg-[#F8F6F3] px-5 py-8 text-[#0F0F17] sm:px-10">
+      <div className="mx-auto w-full max-w-3xl">
+        <Link to="/">
+          <BrandLogo size="sm" />
         </Link>
       </div>
+
+      <main className="mx-auto my-auto w-full max-w-3xl border-y border-[#EAE6DF] py-12">
+        <div className="flex flex-col items-start gap-5">
+          <span className="inline-flex items-center gap-2 rounded-full bg-[#13111C] px-3.5 py-1 text-xs font-extrabold text-[#C8FF00]">
+            <Compass className="h-4 w-4" />
+            <span>שגיאה 404</span>
+          </span>
+          <h1 className="sp-display-section text-[#0F0F17]">
+            העמוד שחיפשת לא נמצא.
+          </h1>
+          <p className="max-w-xl text-base leading-relaxed text-[#525266]">
+            ייתכן שהקישור השתנה או הוסר. ניתן לחזור למסך הראשי ולהמשיך משם.
+          </p>
+          <Link
+            to={homeHref}
+            className="sp-btn-dark mt-2 inline-flex items-center gap-2 px-6 py-3 text-sm"
+          >
+            <ArrowRight className="h-4 w-4 text-[#C8FF00]" />
+            <span>חזרה לדף הראשי</span>
+          </Link>
+        </div>
+      </main>
+
+      <p className="mx-auto w-full max-w-3xl text-xs font-medium text-[#525266]">
+        Student Power • המכללה האקדמית תל אביב-יפו
+      </p>
     </div>
   );
 }

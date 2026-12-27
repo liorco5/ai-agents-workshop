@@ -36,10 +36,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={value}>
       {children}
 
-      {/* Global Fixed Hebrew RTL Toast Stack (top-positioned so mobile bottom CTAs are never occluded) */}
+      {/* Global Fixed Hebrew RTL Toast Stack (bottom-positioned so top header CTAs are never occluded) */}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed inset-x-3 top-4 z-[100] flex max-w-sm flex-col gap-2.5 sm:inset-x-auto sm:left-5 sm:top-5 sm:w-full"
+        className="pointer-events-none fixed inset-x-3 bottom-4 z-[100] flex max-w-sm flex-col gap-2.5 sm:inset-x-auto sm:bottom-5 sm:left-5 sm:w-full"
       >
         {toasts.map((item) => {
           const styleMap: Record<ToastTone, string> = {

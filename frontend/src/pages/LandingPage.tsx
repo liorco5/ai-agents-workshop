@@ -1,65 +1,140 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  AnimatePresence,
+  motion,
+  useScroll,
+  useTransform,
+} from 'framer-motion';
+import {
   ArrowLeft,
-  Building2,
+  Calendar,
   CheckCircle2,
+  Flame,
   Gift,
+  Megaphone,
   Plus,
-  QrCode,
-  ShieldCheck,
   ShoppingBag,
   Sparkles,
   Store,
-  Ticket,
   Users,
 } from 'lucide-react';
 import { getHomeRouteForRole } from '../api/auth';
+import { listCampaigns } from '../api/campaigns';
 import { resolveMediaUrl } from '../api/client';
-import { fetchPublicStats, listBenefits, listCampuses } from '../api/portal';
+import { fetchPublicStats, listBenefits } from '../api/portal';
 import { BrandLogo } from '../components/common/BrandLogo';
+import { ProgressBar } from '../components/common/ProgressBar';
+import { StatusBadge } from '../components/common/StatusBadge';
 import { useAuth } from '../context/authContextStore';
-import type { Benefit, Campus, PublicStats } from '../types';
+import type { Benefit, Campaign, PublicStats } from '../types';
+
+const HOW_IT_WORKS_STEPS = [
+  {
+    num: '01',
+    kicker: 'הצטרפות מהירה',
+    title: 'נרשמים חינם כסטודנטים במכללה',
+    body: 'פותחים חשבון אישי תוך פחות מדקה — בלי כרטיס אשראי ובלי אותיות קטנות. כתובת מייל אקדמית מעניקה אוטומטית תג סטודנט מאומת בקמפוס.',
+  },
+  {
+    num: '02',
+    kicker: 'כוח קנייה אמיתי',
+    title: 'מצטרפים לרכישות קבוצתיות או בוחרים הטבות בלעדיות',
+    body: 'מביעים עניין בקליק בקמפיינים שחשובים לך — מחדר כושר ועד ארוחות צהריים וציוד לימודי — ונהנים מהטבות שוטפות של בתי עסק סביב הקמפוס ביפו.',
+  },
+  {
+    num: '03',
+    kicker: 'שקיפות מלאה',
+    title: 'מממשים וחוסכים — הכול במקום אחד, בלי התחייבות כספית מראש',
+    body: 'הבעת עניין בקמפיין אינה מחייבת רכישה. מחליטים אם לקנות רק אחרי שההצעה הקבוצתית הסופית מוצגת בשקיפות, ואת ההטבות מממשים ישירות דרך הפורטל האישי.',
+  },
+];
+
+const CAMPUS_HUB_ROWS = [
+  {
+    num: '01',
+    title: 'לוח הודעות האגודה',
+    tag: 'עדכונים שוטפים',
+    description:
+      'הודעות רשמיות, מרתונים לתקופת מבחנים, שעות ספרייה ומלגות מאגודת הסטודנטים של המכללה האקדמית תל אביב-יפו — מסודר ונעוץ בראש הפורטל.',
+    icon: <Megaphone className="h-5 w-5" />,
+  },
+  {
+    num: '02',
+    title: 'אירועים בקמפוס',
+    tag: 'חיי קהילה',
+    description:
+      'ירידי תעסוקה והייטק, ערבי סטנדאפ, סדנאות מקצועיות ומפגשי סטודנטים בקמפוס יפו — עם מועדים, מיקומים וכל הפרטים במקום אחד.',
+    icon: <Calendar className="h-5 w-5" />,
+  },
+  {
+    num: '03',
+    title: 'הטבות שוטפות',
+    tag: 'מימוש מיידי',
+    description:
+      'הנחות ייעודיות לסטודנטים בבתי קפה, מסעדות, כושר וציוד טכנולוגי — זמינות להפקה ישירות מהחשבון האישי שלך בפורטל.',
+    icon: <Gift className="h-5 w-5" />,
+  },
+  {
+    num: '04',
+    title: 'יוזמות רכש קבוצתי',
+    tag: 'ללא התחייבות',
+    description:
+      'מגישים ביקוש למוצר או שירות, מאגדים עשרות סטודנטים מהמכללה והופכים קהילה מאוחדת להצעות מחיר שקשה להשיג לבד.',
+    icon: <ShoppingBag className="h-5 w-5" />,
+  },
+];
 
 const FAQ_ITEMS = [
   {
     q: 'האם הצטרפות לקמפיין רכישה קבוצתית מחייבת אותי לקנות?',
-    a: 'לא. הצטרפות לקמפיין היא הבעת עניין בלבד לצורך יצירת כוח קנייה קבוצתי. רק לאחר קבלת הצעה סופית ושקופה תחליטו אם ברצונכם לממש אותה.',
-  },
-  {
-    q: 'איך עובד מימוש הטבה עם שובר QR דיגיטלי?',
-    a: 'לוחצים על ״ממש הטבה / הזמן עכשיו״ בפורטל הסטודנט ומקבלים מיד כרטיס דיגיטלי אישי עם קוד הזמנה חד-ערכי וקוד QR לסריקה בקופת בית העסק.',
+    a: 'לא. הצטרפות לקמפיין היא הבעת עניין בלבד לצורך יצירת כוח קנייה קבוצתי. רק לאחר קבלת הצעה סופית ושקופה תחליטו אם ברצונכם לממש אותה, ובכל רגע אפשר להסיר את ההשתתפות בקליק.',
   },
   {
     q: 'האם ההרשמה עולה כסף או דורשת כרטיס אשראי?',
-    a: 'ההרשמה לפלטפורמה, קבלת שוברי ההטבות והבעת עניין בקמפיינים הן חינם לחלוטין לסטודנטים, ללא הזנת כרטיס אשראי.',
+    a: 'ההרשמה ל-Student Power, הגישה ללוח הודעות האגודה, הפקת הטבות והבעת עניין בקמפיינים הן חינם לחלוטין לסטודנטים במכללה האקדמית תל אביב-יפו — ללא הזנת פרטי אשראי.',
   },
   {
-    q: 'איך מוסד הלימודים שלי מקבל פורטל מותאם אישית?',
-    a: 'Student Power פועלת במודל Multi-Campus: כל אגודת סטודנטים מנהלת את לוח ההודעות, הבאנר, האירועים וההטבות המקומיות של הקמפוס שלה בצורה עצמאית ומאובטחת.',
+    q: 'איך מממשים הטבה בפורטל הסטודנט?',
+    a: 'לאחר הכניסה לפורטל בוחרים הטבה פעילה ולוחצים למימוש. השובר האישי נשמר אוטומטית באזור ״ההזמנות שלי״ ומציג את סטטוס התוקף והמימוש בזמן אמת.',
+  },
+  {
+    q: 'אפשר להציע מוצר או שירות חדש לרכישה קבוצתית?',
+    a: 'בהחלט. כל סטודנט/ית במכללה יכולים לפתוח בקשת ביקוש חדשה מתוך הפורטל, לשתף אותה בוואטסאפ בקבוצות המסלול, ולצבור מתעניינים במהירות.',
   },
 ];
 
 export function LandingPage() {
   const { isAuthenticated, student } = useAuth();
-  const [campuses, setCampuses] = useState<Campus[]>([]);
-  const [featuredBenefit, setFeaturedBenefit] = useState<Benefit | null>(null);
   const [stats, setStats] = useState<PublicStats | null>(null);
+  const [liveBenefits, setLiveBenefits] = useState<Benefit[]>([]);
+  const [liveCampaigns, setLiveCampaigns] = useState<Campaign[]>([]);
   const [loadingLive, setLoadingLive] = useState(true);
+  const [activeStepIdx, setActiveStepIdx] = useState(0);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+
+  const heroRef = useRef<HTMLElement | null>(null);
+  const { scrollYProgress: heroScroll } = useScroll({
+    target: heroRef,
+    offset: ['start start', 'end start'],
+  });
+  const parallaxSlow = useTransform(heroScroll, [0, 1], [0, -48]);
+  const parallaxDiagonal = useTransform(heroScroll, [0, 1], [0, 36]);
 
   useEffect(() => {
     let active = true;
     Promise.all([
       fetchPublicStats().catch(() => null),
-      listCampuses().catch(() => [] as Campus[]),
       listBenefits().catch(() => [] as Benefit[]),
+      listCampaigns()
+        .then((res) => res.items)
+        .catch(() => [] as Campaign[]),
     ])
-      .then(([publicStats, campusRows, benefitRows]) => {
+      .then(([publicStats, benefitRows, campaignRows]) => {
         if (!active) return;
         setStats(publicStats);
-        setCampuses(campusRows);
-        setFeaturedBenefit(benefitRows[0] ?? null);
+        setLiveBenefits(benefitRows.slice(0, 3));
+        setLiveCampaigns(campaignRows.slice(0, 2));
       })
       .finally(() => {
         if (active) setLoadingLive(false);
@@ -75,66 +150,66 @@ export function LandingPage() {
       ? 'כניסה לניהול המערכת'
       : student?.role === 'union_manager'
         ? 'כניסה לניהול האגודה'
-        : 'כניסה לפורטל הסטודנט';
+        : 'לפורטל הסטודנט';
 
   const hasEnoughStudents = (stats?.registered_students ?? 0) >= 10;
+  const hasLivePulseItems = liveCampaigns.length > 0 || liveBenefits.length > 0;
 
   return (
     <div className="min-h-screen bg-[#F8F6F3] text-[#0F0F17]">
-      {/* Public Sticky Navbar */}
-      <header className="sticky top-0 z-40 border-b border-[#EAE6DF] bg-[#F8F6F3]/95 backdrop-blur-md">
-        <div className="mx-auto flex min-h-[72px] max-w-6xl items-center justify-between gap-2 px-3 py-2 sm:px-6 lg:px-8">
+      {/* Sticky Editorial Navbar */}
+      <header className="sticky top-0 z-40 border-b border-[#EAE6DF] bg-[#F8F6F3]/90 backdrop-blur-md">
+        <div className="mx-auto flex min-h-[72px] max-w-6xl items-center justify-between gap-2 px-3.5 py-2 sm:px-6 lg:px-8">
           <Link id="landing-brand-link" to="/" className="min-w-0 shrink-0">
             <span className="sm:hidden">
               <BrandLogo size="sm" />
             </span>
             <span className="hidden sm:inline-flex">
-              <BrandLogo subtitle="כוח הקנייה הקבוצתי של הסטודנטים" />
+              <BrandLogo subtitle="המכללה האקדמית תל אביב-יפו" />
             </span>
           </Link>
 
           <nav
             aria-label="ניווט ראשי"
-            className="hidden items-center gap-7 text-sm font-bold text-[#525266] md:flex"
+            className="hidden items-center gap-8 text-sm font-bold text-[#525266] md:flex"
           >
-            <a href="#value" className="transition-colors hover:text-[#6C3DFF]">
+            <a href="#how-it-works" className="transition-colors hover:text-[#6C3DFF]">
               איך זה עובד
             </a>
-            <a href="#campuses" className="transition-colors hover:text-[#6C3DFF]">
-              מוסדות אקדמיים
+            <a href="#campus-pulse" className="transition-colors hover:text-[#6C3DFF]">
+              מה קורה בקמפוס
             </a>
             <a href="#faq" className="transition-colors hover:text-[#6C3DFF]">
               שאלות נפוצות
             </a>
           </nav>
 
-          {/* When logged in, single direct button to user's own dashboard */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             {isAuthenticated && student ? (
               <Link
                 id="landing-user-dashboard-btn"
                 to={dashboardHref}
-                className="sp-btn-primary inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-2 text-xs sm:px-5 sm:py-2.5 sm:text-sm"
+                className="sp-btn-dark inline-flex items-center gap-1.5 whitespace-nowrap px-3.5 py-2 text-xs sm:px-5 sm:py-2.5 sm:text-sm"
               >
                 <span>{dashboardLabel}</span>
-                <ArrowLeft className="h-4 w-4" />
+                <ArrowLeft className="h-4 w-4 text-[#C8FF00]" />
               </Link>
             ) : (
               <>
                 <Link
                   id="landing-login-btn"
                   to="/login"
-                  className="sp-btn-secondary inline-flex items-center whitespace-nowrap px-2.5 py-2 text-xs sm:px-4 sm:text-sm"
+                  className="sp-btn-secondary inline-flex items-center whitespace-nowrap px-3 py-2 text-xs sm:px-4 sm:text-sm"
                 >
-                  התחברות
+                  כניסה
                 </Link>
                 <Link
                   id="landing-register-btn"
                   to="/register"
-                  className="sp-btn-primary inline-flex items-center whitespace-nowrap px-3 py-2 text-xs sm:px-5 sm:text-sm"
+                  className="sp-btn-dark inline-flex items-center gap-1.5 whitespace-nowrap px-3.5 py-2 text-xs sm:px-5 sm:text-sm"
                 >
-                  <span className="sm:hidden">הרשמה</span>
-                  <span className="hidden sm:inline">הצטרפות חינם</span>
+                  <span>הצטרפות</span>
+                  <ArrowLeft className="hidden h-4 w-4 text-[#C8FF00] sm:inline" />
                 </Link>
               </>
             )}
@@ -143,35 +218,49 @@ export function LandingPage() {
       </header>
 
       <main>
-        {/* Hero Section */}
-        <section className="border-b border-[#EAE6DF] py-12 sm:py-20">
+        {/* CHAPTER 1 — Asymmetrical Editorial Hero (Warm Alabaster #F8F6F3) */}
+        <section
+          ref={heroRef}
+          className="relative overflow-hidden border-b border-[#EAE6DF] pb-14 pt-10 sm:pb-20 sm:pt-16"
+        >
           <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
             <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
-              <div className="space-y-6 lg:col-span-7">
-                <div className="inline-flex items-center gap-2 rounded-full border border-[#DDD6FE] bg-[#EDE7FF] px-4 py-1.5 text-xs font-extrabold text-[#5B2EE6]">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>פלטפורמת ההטבות והרכישות הקבוצתיות של הקמפוס</span>
+              {/* Editorial Typography Column */}
+              <motion.div
+                initial={{ opacity: 0, y: 18 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+                className="space-y-6 lg:col-span-7"
+              >
+                <div className="inline-flex items-center gap-2 rounded-full border border-[#EAE6DF] bg-white px-4 py-1.5 text-xs font-extrabold text-[#0F0F17]">
+                  <span
+                    className="h-2 w-2 rounded-full bg-[#FF6B4A]"
+                    aria-hidden="true"
+                  />
+                  <span>המכללה האקדמית תל אביב-יפו • פתוח לסטודנטים</span>
                 </div>
 
-                <h1 className="text-4xl font-black leading-[1.12] tracking-tight text-[#0F0F17] sm:text-5xl lg:text-[3.5rem]">
-                  הכוח הקבוצתי של{' '}
-                  <span className="text-[#6C3DFF]">הסטודנטים</span>
+                <h1 className="sp-display-hero text-[#0F0F17]">
+                  הכוח הקבוצתי של הסטודנטים{' '}
+                  <span className="relative inline-block text-[#6C3DFF]">
+                    באקדמית ת״א-יפו.
+                  </span>
                 </h1>
 
                 <p className="max-w-xl text-base leading-relaxed text-[#525266] sm:text-xl">
-                  מממשים הטבות קמפוס בלעדיות עם שוברי QR דיגיטליים, מאגדים ביקוש
-                  לרכישות קבוצתיות ללא התחייבות ונשארים מחוברים לכל מה שקורה
-                  באגודת הסטודנטים שלך.
+                  פלטפורמת הקמפוס שמאגדת ביקוש לרכישות קבוצתיות ללא התחייבות,
+                  מרכזת הטבות בלעדיות ביפו ומחברת אותך ללוח ההודעות ולאירועי
+                  אגודת הסטודנטים.
                 </p>
 
                 <div className="flex flex-wrap items-center gap-3 pt-1">
                   <Link
                     id="hero-primary-cta"
                     to={isAuthenticated ? dashboardHref : '/register'}
-                    className="sp-btn-primary inline-flex items-center gap-2 px-6 py-3.5 text-base sm:px-7"
+                    className="sp-btn-primary inline-flex items-center gap-2 px-7 py-3.5 text-base"
                   >
                     <span>
-                      {isAuthenticated ? dashboardLabel : 'הצטרפו חינם לקמפוס'}
+                      {isAuthenticated ? dashboardLabel : 'הצטרפות חינם לקמפוס'}
                     </span>
                     <ArrowLeft className="h-5 w-5" />
                   </Link>
@@ -179,182 +268,111 @@ export function LandingPage() {
                     <Link
                       id="hero-secondary-cta"
                       to="/login"
-                      className="sp-btn-secondary inline-flex items-center gap-2 px-5 py-3.5 text-base sm:px-6"
+                      className="sp-btn-secondary inline-flex items-center gap-2 px-6 py-3.5 text-base"
                     >
-                      <span>התחברות לחשבון קיים</span>
+                      <span>כניסה לחשבון קיים</span>
                     </Link>
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-1 text-sm font-semibold text-[#525266]">
+                <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-2 text-sm font-semibold text-[#525266]">
                   <span className="inline-flex items-center gap-1.5">
                     <CheckCircle2 className="h-4 w-4 text-[#059669]" />
-                    הבעת עניין ללא התחייבות
+                    הבעת עניין ללא התחייבות כספית
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <CheckCircle2 className="h-4 w-4 text-[#059669]" />
-                    ללא הזנת כרטיס אשראי
+                    בלי הזנת כרטיס אשראי
                   </span>
                 </div>
-              </div>
+              </motion.div>
 
-              {/* Live Right-Side Card (100% Real DB Benefit or Honest Launch Card — ZERO fake codes/numbers) */}
-              <div className="lg:col-span-5">
-                {loadingLive ? (
-                  <div className="rounded-3xl border border-[#EAE6DF] bg-white p-6 shadow-xl">
-                    <div className="h-44 animate-pulse rounded-2xl bg-[#EDE7FF]" />
-                    <div className="mt-5 h-16 animate-pulse rounded-2xl bg-[#F8F6F3]" />
-                  </div>
-                ) : featuredBenefit ? (
-                  <div className="rounded-3xl border border-[#EAE6DF] bg-white p-6 shadow-xl">
-                    <div
-                      className="rounded-2xl p-5 text-white"
-                      style={{
-                        background:
-                          'linear-gradient(135deg, #6C3DFF 0%, #A855F7 100%)',
-                      }}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="rounded-full bg-white/20 px-3 py-1 text-xs font-bold backdrop-blur-sm">
-                          הטבה פעילה בקמפוס • QR
-                        </span>
-                        <Ticket className="h-5 w-5 text-white/90" />
-                      </div>
-                      <h2 className="mt-4 text-xl font-black leading-snug">
-                        {featuredBenefit.title}
-                      </h2>
-                      <p className="mt-1 inline-flex items-center gap-1.5 text-sm text-white/90">
-                        <Store className="h-4 w-4" />
-                        <span>{featuredBenefit.merchant_name}</span>
-                      </p>
-                      <div className="mt-4 flex items-baseline justify-between gap-2">
-                        <div className="flex items-baseline gap-2 tabular-nums">
-                          <span className="text-3xl font-black">
-                            {featuredBenefit.price === 0
-                              ? 'חינם'
-                              : `₪${featuredBenefit.price.toLocaleString('he-IL')}`}
-                          </span>
-                          {featuredBenefit.original_price > featuredBenefit.price && (
-                            <span className="text-sm text-white/75 line-through">
-                              ₪{featuredBenefit.original_price.toLocaleString('he-IL')}
-                            </span>
-                          )}
-                        </div>
-                        <span className="rounded-xl bg-white px-3 py-1 text-xs font-extrabold text-[#5B2EE6]">
-                          {featuredBenefit.discount_label}
-                        </span>
-                      </div>
-                    </div>
+              {/* Scroll-Linked Parallax Editorial Graphic Composition (NO QR demo, NO slider, NO boxed mockup) */}
+              <div className="relative lg:col-span-5">
+                <div className="relative mx-auto aspect-[4/4.2] max-w-md overflow-hidden rounded-[2rem] bg-[#13111C] p-7 text-white shadow-2xl sm:p-8">
+                  {/* Diagonal Brand Ribbon Sculpture */}
+                  <motion.div
+                    style={{ y: parallaxDiagonal }}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -left-16 -top-12 h-72 w-72 -rotate-12 rounded-[3rem] bg-gradient-to-br from-[#6C3DFF] via-[#8B4DFF] to-[#A855F7] opacity-90"
+                  />
+                  <motion.div
+                    style={{ y: parallaxSlow }}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -bottom-16 -right-12 h-52 w-52 rotate-12 rounded-[2.5rem] border border-white/15 bg-[#C8FF00]/15 backdrop-blur-sm"
+                  />
 
-                    <div className="ticket-divider ticket-divider-light my-5" />
-
-                    <div className="flex items-center justify-between gap-4">
-                      <div className="space-y-1.5">
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-[#059669]">
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          זמין להפקה מיידית לאחר התחברות
-                        </span>
-                        <p className="text-xs font-semibold text-[#525266]">
-                          מספר הזמנה אישי וקוד QR יונפקו עבורך מיד בפורטל הסטודנט.
-                        </p>
-                      </div>
-                      <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-[#EAE6DF] bg-[#F8F6F3] text-[#6C3DFF]">
-                        <QrCode className="h-9 w-9" />
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="rounded-3xl border border-[#EAE6DF] bg-white p-6 shadow-xl">
-                    <div
-                      className="rounded-2xl p-6 text-white"
-                      style={{
-                        background:
-                          'linear-gradient(135deg, #6C3DFF 0%, #A855F7 100%)',
-                      }}
-                    >
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-xs font-bold backdrop-blur-sm">
+                  <div className="relative z-10 flex h-full flex-col justify-between">
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C8FF00] px-3.5 py-1 text-xs font-black text-[#0F0F17]">
                         <Sparkles className="h-3.5 w-3.5" />
-                        <span>פתוח להצטרפות ראשונית בקמפוס</span>
+                        <span>MTA CAMPUS</span>
                       </span>
-                      <h2 className="mt-4 text-2xl font-black leading-snug">
-                        כרטיס הסטודנט הדיגיטלי שלך
-                      </h2>
-                      <p className="mt-2 text-sm leading-relaxed text-white/90">
-                        הטבות קמפוס מאומתות, שוברי QR אישיים וקמפיינים קבוצתיים
-                        ללא התחייבות — הכל במקום אחד.
-                      </p>
+                      <span className="font-mono text-xs font-bold tracking-widest text-white/70">
+                        2026
+                      </span>
                     </div>
-                    <div className="mt-5 grid grid-cols-2 gap-3 text-right">
-                      <div className="rounded-2xl border border-[#EAE6DF] bg-[#F8F6F3] p-3.5">
-                        <p className="text-xs font-bold text-[#525266]">
-                          מוסדות מחוברים
-                        </p>
-                        <p className="mt-1 text-2xl font-black text-[#6C3DFF] tabular-nums">
-                          {stats?.active_campuses ?? campuses.length}
-                        </p>
-                      </div>
-                      <div className="rounded-2xl border border-[#EAE6DF] bg-[#F8F6F3] p-3.5">
-                        <p className="text-xs font-bold text-[#525266]">
-                          קמפיינים פעילים
-                        </p>
-                        <p className="mt-1 text-2xl font-black text-[#6C3DFF] tabular-nums">
-                          {stats?.active_campaigns ?? 0}
-                        </p>
+
+                    <div className="space-y-4">
+                      <p className="text-xs font-extrabold tracking-wide text-[#C8FF00]">
+                        ביחד אנחנו קובעים את התנאים
+                      </p>
+                      <p className="text-3xl font-black leading-[1.12] tracking-tight sm:text-[2.15rem]">
+                        הטבות קמפוס,
+                        <br />
+                        רכש קבוצתי
+                        <br />
+                        ואגודת הסטודנטים.
+                      </p>
+                      <div className="h-px w-full bg-white/15" />
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-white/85">
+                        <span>המכללה האקדמית תל אביב-יפו</span>
+                        <span className="text-[#C8FF00]">100% חינם לסטודנטים</span>
                       </div>
                     </div>
                   </div>
-                )}
+                </div>
               </div>
             </div>
 
-            {/* Live Database Stats Strip (100% Real PostgreSQL Data + Smart Early-Launch UX) */}
+            {/* Open-Canvas Live Status Strip (Hairline-Divided — ZERO boxed grid, ZERO fake stats) */}
             <div
               id="landing-live-stats"
-              className="mt-12 grid grid-cols-2 gap-4 lg:grid-cols-4"
+              className="mt-14 grid grid-cols-1 divide-y divide-[#EAE6DF] border-y border-[#EAE6DF] sm:grid-cols-3 sm:divide-x sm:divide-x-reverse sm:divide-y-0"
             >
-              <div className="rounded-2xl border border-[#EAE6DF] bg-white p-5">
-                <div className="flex items-center justify-between text-[#525266]">
-                  <span className="text-xs font-bold">מוסדות אקדמיים פעילים</span>
-                  <Building2 className="h-4 w-4 text-[#6C3DFF]" />
-                </div>
-                <p className="mt-2 text-2xl font-black text-[#0F0F17] tabular-nums">
-                  {loadingLive ? '—' : (stats?.active_campuses ?? campuses.length)}
+              <div className="py-5 sm:pl-6">
+                <p className="text-xs font-bold text-[#525266]">
+                  הטבות פעילות בקמפוס
                 </p>
-              </div>
-
-              <div className="rounded-2xl border border-[#EAE6DF] bg-white p-5">
-                <div className="flex items-center justify-between text-[#525266]">
-                  <span className="text-xs font-bold">הטבות פעילות למימוש</span>
-                  <Gift className="h-4 w-4 text-[#6C3DFF]" />
-                </div>
-                <p className="mt-2 text-2xl font-black text-[#0F0F17] tabular-nums">
+                <p className="mt-1.5 text-3xl font-black text-[#0F0F17] tabular-nums">
                   {loadingLive ? '—' : (stats?.active_benefits ?? 0)}
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-[#EAE6DF] bg-white p-5">
-                <div className="flex items-center justify-between text-[#525266]">
-                  <span className="text-xs font-bold">קמפיינים קבוצתיים</span>
-                  <ShoppingBag className="h-4 w-4 text-[#6C3DFF]" />
-                </div>
-                <p className="mt-2 text-2xl font-black text-[#0F0F17] tabular-nums">
+              <div className="py-5 sm:px-6">
+                <p className="text-xs font-bold text-[#525266]">
+                  קמפיינים קבוצתיים פתוחים
+                </p>
+                <p className="mt-1.5 text-3xl font-black text-[#0F0F17] tabular-nums">
                   {loadingLive ? '—' : (stats?.active_campaigns ?? 0)}
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-[#EAE6DF] bg-white p-5">
-                <div className="flex items-center justify-between text-[#525266]">
-                  <span className="text-xs font-bold">קהילת הקמפוסים</span>
-                  <Users className="h-4 w-4 text-[#6C3DFF]" />
-                </div>
+              <div className="py-5 sm:pr-6">
+                <p className="text-xs font-bold text-[#525266]">
+                  סטטוס קהילת הקמפוס
+                </p>
                 {loadingLive ? (
-                  <p className="mt-2 text-2xl font-black text-[#0F0F17]">—</p>
+                  <p className="mt-1.5 text-3xl font-black text-[#0F0F17]">—</p>
                 ) : hasEnoughStudents && stats ? (
-                  <p className="mt-2 text-2xl font-black text-[#0F0F17] tabular-nums">
-                    {stats.registered_students.toLocaleString('he-IL')}
+                  <p className="mt-1.5 text-3xl font-black text-[#6C3DFF] tabular-nums">
+                    {stats.registered_students.toLocaleString('he-IL')}{' '}
+                    <span className="text-sm font-bold text-[#525266]">
+                      סטודנטים רשומים
+                    </span>
                   </p>
                 ) : (
-                  <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#EDE7FF] px-3 py-1 text-xs font-extrabold text-[#5B2EE6]">
+                  <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#EDE7FF] px-3.5 py-1 text-xs font-extrabold text-[#5B2EE6]">
                     <Sparkles className="h-3.5 w-3.5" />
                     <span>פתוח להצטרפות ראשונית בקמפוס</span>
                   </p>
@@ -364,188 +382,432 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* Value Strip */}
-        <section id="value" className="border-b border-[#EAE6DF] bg-white py-14">
+        {/* CHAPTER 2 — "איך זה עובד" (Sticky Editorial Scroll Reveal, Full-Bleed White) */}
+        <section
+          id="how-it-works"
+          className="border-b border-[#EAE6DF] bg-white py-16 sm:py-24"
+        >
           <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-            <div className="grid gap-6 md:grid-cols-3">
-              <div className="rounded-3xl border border-[#EAE6DF] bg-[#F8F6F3] p-6">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EDE7FF] text-[#6C3DFF]">
-                  <ShieldCheck className="h-6 w-6" />
+            <div className="grid gap-10 lg:grid-cols-12 lg:gap-16">
+              {/* Pinned Right-Hand Sticky Column (RTL start) */}
+              <div className="lg:col-span-5">
+                <div className="space-y-4 lg:sticky lg:top-28">
+                  <p className="text-xs font-extrabold tracking-wider text-[#6C3DFF]">
+                    איך זה עובד
+                  </p>
+                  <h2 className="sp-display-section text-[#0F0F17]">
+                    שלושה צעדים פשוטים מהקמפוס ועד החיסכון.
+                  </h2>
+                  <p className="text-base leading-relaxed text-[#525266]">
+                    בלי בירוקרטיה, בלי תשלום מראש ובלי התחייבות. הכול בנוי סביב
+                    חיי היומיום של הסטודנטים במכללה.
+                  </p>
+
+                  {/* Dynamic Active Step Indicator */}
+                  <div className="hidden items-baseline gap-3 pt-6 lg:flex">
+                    <span className="font-mono text-6xl font-black leading-none text-[#6C3DFF] tabular-nums">
+                      {HOW_IT_WORKS_STEPS[activeStepIdx].num}
+                    </span>
+                    <span className="text-sm font-bold text-[#525266] tabular-nums">
+                      מתוך 0{HOW_IT_WORKS_STEPS.length}
+                    </span>
+                  </div>
                 </div>
-                <h2 className="mt-4 text-lg font-extrabold text-[#0F0F17]">
-                  הבעת עניין ללא התחייבות
-                </h2>
-                <p className="mt-2 text-sm leading-relaxed text-[#525266]">
-                  מצטרפים לקמפיינים קבוצתיים בקליק בלי לשלם שקל ובלי אשראי.
-                  מחליטים אם לקנות רק כשההצעה הסופית והתנאים מוצגים בשקיפות.
-                </p>
               </div>
 
-              <div className="rounded-3xl border border-[#EAE6DF] bg-[#F8F6F3] p-6">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EDE7FF] text-[#6C3DFF]">
-                  <QrCode className="h-6 w-6" />
-                </div>
-                <h2 className="mt-4 text-lg font-extrabold text-[#0F0F17]">
-                  שוברי QR חכמים בקופה
-                </h2>
-                <p className="mt-2 text-sm leading-relaxed text-[#525266]">
-                  הפקת כרטיס דיגיטלי אישי עם קוד QR סריק ומספר הזמנה חד-ערכי
-                  השמור תמיד תחת ״ההזמנות שלי״.
-                </p>
-              </div>
-
-              <div className="rounded-3xl border border-[#EAE6DF] bg-[#F8F6F3] p-6">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EDE7FF] text-[#6C3DFF]">
-                  <Users className="h-6 w-6" />
-                </div>
-                <h2 className="mt-4 text-lg font-extrabold text-[#0F0F17]">
-                  אגודת הסטודנטים שלך בפנים
-                </h2>
-                <p className="mt-2 text-sm leading-relaxed text-[#525266]">
-                  פורטל קמפוס ממותג עם לוח הודעות חי, אירועים, והטבות בלעדיות
-                  בניהול ישיר של אגודת הסטודנטים.
-                </p>
+              {/* Progressive Scroll-Revealed Open Hairline Steps (NO repetitive white boxes) */}
+              <div className="divide-y divide-[#EAE6DF] border-y border-[#EAE6DF] lg:col-span-7">
+                {HOW_IT_WORKS_STEPS.map((step, idx) => (
+                  <motion.div
+                    key={step.num}
+                    initial={{ opacity: 0, y: 24 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, amount: 0.35 }}
+                    onViewportEnter={() => setActiveStepIdx(idx)}
+                    transition={{
+                      type: 'spring',
+                      stiffness: 220,
+                      damping: 26,
+                      delay: idx * 0.05,
+                    }}
+                    className="py-9 first:pt-6 last:pb-6 sm:py-12"
+                  >
+                    <div className="flex items-start gap-5">
+                      <span
+                        className={`font-mono text-2xl font-black tabular-nums transition-colors sm:text-3xl ${
+                          activeStepIdx === idx
+                            ? 'text-[#6C3DFF]'
+                            : 'text-[#0F0F17]/25'
+                        }`}
+                      >
+                        {step.num}
+                      </span>
+                      <div className="space-y-2.5">
+                        <span className="inline-block rounded-full bg-[#EDE7FF] px-3 py-0.5 text-xs font-extrabold text-[#5B2EE6]">
+                          {step.kicker}
+                        </span>
+                        <h3 className="text-xl font-black leading-snug text-[#0F0F17] sm:text-2xl">
+                          {step.title}
+                        </h3>
+                        <p className="text-sm leading-relaxed text-[#525266] sm:text-base">
+                          {step.body}
+                        </p>
+                      </div>
+                    </div>
+                  </motion.div>
+                ))}
               </div>
             </div>
           </div>
         </section>
 
-        {/* Multi-Campus Showcase */}
-        <section id="campuses" className="border-b border-[#EAE6DF] py-16 sm:py-22">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-              <div>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EDE7FF] px-3.5 py-1 text-xs font-extrabold text-[#5B2EE6]">
-                  <Building2 className="h-3.5 w-3.5" />
-                  <span>רשת המוסדות האקדמיים</span>
+        {/* CHAPTER 3 — Live Campus Pulse (Full-Bleed Deep Indigo #13111C) */}
+        <section
+          id="campus-pulse"
+          className="relative overflow-hidden bg-[#13111C] py-18 text-white sm:py-24"
+        >
+          {/* Subtle diagonal brand energy accent */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -left-24 top-0 h-64 w-64 rounded-full bg-[#6C3DFF]/25 blur-3xl"
+          />
+
+          <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+            <div className="flex flex-col justify-between gap-5 border-b border-white/12 pb-8 sm:flex-row sm:items-end">
+              <div className="space-y-3">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FF6B4A]/20 px-3.5 py-1 text-xs font-extrabold text-[#FF8A70]">
+                  <Flame className="h-3.5 w-3.5" />
+                  <span>מה קורה עכשיו בקמפוס</span>
                 </span>
-                <h2 className="mt-3 text-3xl font-black text-[#0F0F17] sm:text-4xl">
-                  הקמפוסים הפעילים ב-Student Power
+                <h2 className="sp-display-section text-white">
+                  קמפיינים והטבות חיות מהמכללה.
                 </h2>
-                <p className="mt-2 text-base text-[#525266]">
-                  בחרו את המוסד האקדמי שלכם בהרשמה וקבלו פורטל אישי מותאם לקמפוס.
+                <p className="max-w-xl text-sm leading-relaxed text-white/75 sm:text-base">
+                  נתונים אמיתיים בזמן אמת ישירות ממסד הנתונים של הקמפוס — נכנסים
+                  לפורטל כדי להצטרף לקמפיין או לממש הטבה.
                 </p>
               </div>
-              {!isAuthenticated && (
-                <Link
-                  to="/register"
-                  className="sp-btn-secondary inline-flex items-center gap-2 self-start px-5 py-2.5 text-sm sm:self-auto"
-                >
-                  <span>להרשמה מהירה</span>
-                  <ArrowLeft className="h-4 w-4" />
-                </Link>
-              )}
+              <Link
+                to={isAuthenticated ? dashboardHref : '/register'}
+                className="sp-btn-lime inline-flex items-center gap-2 self-start px-6 py-3 text-sm sm:self-auto"
+              >
+                <span>
+                  {isAuthenticated ? dashboardLabel : 'הצטרפו כדי לקחת חלק'}
+                </span>
+                <ArrowLeft className="h-4 w-4" />
+              </Link>
             </div>
 
-            {campuses.length > 0 && (
-              <div className="mt-10 grid gap-6 md:grid-cols-3">
-                {campuses.map((campus) => (
-                  <article
-                    key={campus.id}
-                    className="sp-card flex flex-col justify-between overflow-hidden"
-                  >
-                    <div>
-                      <div
-                        className="relative h-32 p-5 text-white"
-                        style={{
-                          backgroundImage: campus.banner_image_url
-                            ? `linear-gradient(125deg, ${campus.primary_color}EE, ${campus.secondary_color}CC), url(${resolveMediaUrl(campus.banner_image_url)})`
-                            : `linear-gradient(135deg, ${campus.primary_color} 0%, ${campus.secondary_color} 100%)`,
-                          backgroundSize: 'cover',
-                          backgroundPosition: 'center',
-                        }}
-                      >
-                        <span className="inline-block rounded-full bg-white/20 px-3 py-1 text-xs font-bold backdrop-blur-sm">
-                          קמפוס פעיל
-                        </span>
-                        <h3 className="mt-3 text-lg font-black leading-snug">
-                          {campus.name}
-                        </h3>
-                      </div>
-
-                      <div className="p-5">
-                        <p className="text-sm font-bold text-[#0F0F17]">
-                          {campus.banner_title}
-                        </p>
-                        <p className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-[#525266]">
-                          {campus.banner_subtitle}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="border-t border-[#EAE6DF] px-5 py-4">
-                      <Link
-                        to={isAuthenticated ? dashboardHref : `/register?campus=${campus.id}`}
-                        className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-extrabold transition-opacity hover:opacity-80"
-                        style={{ color: campus.primary_color }}
-                      >
-                        <span>
-                          {isAuthenticated ? dashboardLabel : 'הצטרפות לקהילת הקמפוס'}
-                        </span>
-                        <ArrowLeft className="h-4 w-4" />
-                      </Link>
-                    </div>
-                  </article>
+            {loadingLive ? (
+              <div className="mt-10 grid gap-6 md:grid-cols-2">
+                {[1, 2].map((n) => (
+                  <div
+                    key={n}
+                    className="h-52 animate-pulse rounded-3xl border border-white/10 bg-white/5"
+                  />
                 ))}
+              </div>
+            ) : !hasLivePulseItems ? (
+              <div className="mt-10 rounded-3xl border border-white/15 bg-white/5 p-8 text-center sm:p-12">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C8FF00] px-3.5 py-1 text-xs font-black text-[#0F0F17]">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>ההשקה החלה</span>
+                </span>
+                <h3 className="mt-4 text-2xl font-black text-white">
+                  הקמפיין הראשון בקמפוס מחכה לרעיון שלך
+                </h3>
+                <p className="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-white/75">
+                  הירשמו חינם ופתחו את בקשת הביקוש הראשונה לסטודנטים במכללה
+                  האקדמית תל אביב-יפו.
+                </p>
+                <Link
+                  to={isAuthenticated ? '/portal/campaigns' : '/register'}
+                  className="sp-btn-lime mt-6 inline-flex items-center gap-2 px-6 py-3 text-sm"
+                >
+                  <span>פתיחת בקשת ביקוש ראשונה</span>
+                  <ArrowLeft className="h-4 w-4" />
+                </Link>
+              </div>
+            ) : (
+              <div className="mt-10 space-y-12">
+                {/* Active Group Campaigns */}
+                {liveCampaigns.length > 0 && (
+                  <div className="space-y-5">
+                    <div className="flex items-center justify-between">
+                      <p className="inline-flex items-center gap-2 text-xs font-extrabold tracking-wide text-[#C8FF00]">
+                        <Users className="h-4 w-4" />
+                        <span>רכישות קבוצתיות פעילות (ללא התחייבות)</span>
+                      </p>
+                    </div>
+                    <div className="grid gap-5 md:grid-cols-2">
+                      {liveCampaigns.map((camp, idx) => (
+                        <motion.article
+                          key={camp.id}
+                          initial={{ opacity: 0, y: 20 }}
+                          whileInView={{ opacity: 1, y: 0 }}
+                          viewport={{ once: true, amount: 0.25 }}
+                          transition={{ delay: idx * 0.08, duration: 0.45 }}
+                          className="flex flex-col justify-between rounded-3xl border border-white/12 bg-white/[0.04] p-6 backdrop-blur-xs transition-colors hover:border-[#C8FF00]/40"
+                        >
+                          <div>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="rounded-full bg-[#6C3DFF]/30 px-3 py-1 text-xs font-extrabold text-[#EDE7FF]">
+                                {camp.category}
+                              </span>
+                              <StatusBadge status={camp.status} />
+                            </div>
+                            <h3 className="mt-4 text-lg font-black leading-snug text-white">
+                              {camp.title}
+                            </h3>
+                            <p className="mt-2 text-xs font-bold text-white/70 tabular-nums">
+                              תקציב יעד: עד ₪{camp.target_budget.toLocaleString('he-IL')} •{' '}
+                              {camp.location}
+                            </p>
+                            <div className="mt-5 border-t border-white/10 pt-4">
+                              <ProgressBar
+                                current={camp.interested_count}
+                                target={camp.target_threshold}
+                                percentage={camp.progress_percentage}
+                                status={camp.status}
+                                tone="dark"
+                              />
+                            </div>
+                          </div>
+
+                          <Link
+                            to={isAuthenticated ? '/portal/campaigns' : '/register'}
+                            className="mt-5 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-white/15 bg-white/8 px-4 py-2.5 text-xs font-extrabold text-white transition-colors hover:bg-[#C8FF00] hover:text-[#0F0F17]"
+                          >
+                            <span>+1 הבע עניין בפורטל</span>
+                            <ArrowLeft className="h-3.5 w-3.5" />
+                          </Link>
+                        </motion.article>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Active Campus Benefits */}
+                {liveBenefits.length > 0 && (
+                  <div className="space-y-5">
+                    <p className="inline-flex items-center gap-2 text-xs font-extrabold tracking-wide text-[#EDE7FF]">
+                      <Gift className="h-4 w-4 text-[#C8FF00]" />
+                      <span>הטבות זמינות בפורטל הסטודנט</span>
+                    </p>
+                    <div className="grid gap-5 md:grid-cols-3">
+                      {liveBenefits.map((ben, idx) => (
+                        <motion.article
+                          key={ben.id}
+                          initial={{ opacity: 0, y: 20 }}
+                          whileInView={{ opacity: 1, y: 0 }}
+                          viewport={{ once: true, amount: 0.25 }}
+                          transition={{ delay: idx * 0.08, duration: 0.45 }}
+                          className="flex flex-col justify-between overflow-hidden rounded-3xl border border-white/12 bg-white/[0.04] transition-colors hover:border-[#6C3DFF]"
+                        >
+                          <div>
+                            <div className="relative h-36 overflow-hidden bg-[#1F1B2E]">
+                              {ben.image_url ? (
+                                <img
+                                  src={resolveMediaUrl(ben.image_url)}
+                                  alt={ben.title}
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#6C3DFF] to-[#A855F7]">
+                                  <Gift className="h-8 w-8 text-white/85" />
+                                </div>
+                              )}
+                              <span className="absolute right-3 top-3 rounded-full bg-[#C8FF00] px-3 py-1 text-xs font-black text-[#0F0F17]">
+                                {ben.discount_label}
+                              </span>
+                            </div>
+                            <div className="p-5">
+                              <p className="inline-flex items-center gap-1 text-xs font-bold text-[#EDE7FF]">
+                                <Store className="h-3.5 w-3.5 text-[#A855F7]" />
+                                <span>{ben.merchant_name}</span>
+                              </p>
+                              <h3 className="mt-1.5 text-base font-extrabold leading-snug text-white">
+                                {ben.title}
+                              </h3>
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between border-t border-white/10 px-5 py-3.5">
+                            <div className="flex items-baseline gap-2 tabular-nums">
+                              <span className="text-lg font-black text-white">
+                                {ben.price === 0
+                                  ? 'חינם'
+                                  : `₪${ben.price.toLocaleString('he-IL')}`}
+                              </span>
+                              {ben.original_price > ben.price && (
+                                <span className="text-xs text-white/75 line-through">
+                                  ₪{ben.original_price.toLocaleString('he-IL')}
+                                </span>
+                              )}
+                            </div>
+                            <Link
+                              to={isAuthenticated ? '/portal/benefits' : '/register'}
+                              className="inline-flex min-h-[36px] items-center gap-1 text-xs font-extrabold text-[#C8FF00] hover:underline"
+                            >
+                              <span>לפרטים בפורטל</span>
+                              <ArrowLeft className="h-3.5 w-3.5" />
+                            </Link>
+                          </div>
+                        </motion.article>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
         </section>
 
-        {/* FAQ Accordion */}
-        <section id="faq" className="bg-white py-16 sm:py-22">
-          <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
-            <div className="text-center">
-              <span className="inline-block rounded-full bg-[#EDE7FF] px-3.5 py-1 text-xs font-extrabold text-[#5B2EE6]">
-                שאלות נפוצות
-              </span>
-              <h2 className="mt-3 text-3xl font-black text-[#0F0F17]">
-                כל מה שחשוב לדעת
+        {/* CHAPTER 4 — Union & Campus Hub (Soft Lavender #EDE7FF -> Cream #F8F6F3, Open Numbered Rows) */}
+        <section
+          id="campus-hub"
+          className="border-b border-[#EAE6DF] bg-gradient-to-b from-[#EDE7FF] via-[#F4F0FF] to-[#F8F6F3] py-18 sm:py-24"
+        >
+          <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+            <div className="max-w-2xl space-y-3">
+              <p className="text-xs font-extrabold tracking-wider text-[#5B2EE6]">
+                הכול במרכז אחד לסטודנטים של המכללה
+              </p>
+              <h2 className="sp-display-section text-[#0F0F17]">
+                לא רק הנחות — הבית הדיגיטלי של הקמפוס.
               </h2>
             </div>
 
-            <div className="mt-9 space-y-3">
+            <div className="mt-10 divide-y divide-[#13111C]/12 border-y border-[#13111C]/12">
+              {CAMPUS_HUB_ROWS.map((row, idx) => (
+                <motion.div
+                  key={row.num}
+                  initial={{ opacity: 0, y: 18 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.3 }}
+                  transition={{ delay: idx * 0.05, duration: 0.4 }}
+                  className="group grid items-start gap-4 py-7 transition-colors hover:bg-white/55 sm:grid-cols-12 sm:items-center sm:px-4 sm:py-8"
+                >
+                  <div className="flex items-center gap-4 sm:col-span-5">
+                    <span className="font-mono text-xl font-black text-[#6C3DFF] tabular-nums">
+                      {row.num}
+                    </span>
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#13111C] text-[#C8FF00] transition-transform group-hover:scale-105">
+                      {row.icon}
+                    </span>
+                    <div>
+                      <span className="text-[11px] font-extrabold text-[#5B2EE6]">
+                        {row.tag}
+                      </span>
+                      <h3 className="text-lg font-black text-[#0F0F17] sm:text-xl">
+                        {row.title}
+                      </h3>
+                    </div>
+                  </div>
+                  <p className="text-sm leading-relaxed text-[#525266] sm:col-span-7 sm:text-base">
+                    {row.description}
+                  </p>
+                </motion.div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* CHAPTER 5 — Interactive FAQ Accordion (AnimatePresence) + Closing Editorial CTA */}
+        <section id="faq" className="bg-[#F8F6F3] py-18 sm:py-24">
+          <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
+            <div className="space-y-2 text-center">
+              <p className="text-xs font-extrabold tracking-wider text-[#6C3DFF]">
+                שאלות נפוצות
+              </p>
+              <h2 className="sp-display-section text-[#0F0F17]">
+                כל מה שחשוב לדעת לפני שנכנסים
+              </h2>
+            </div>
+
+            <div className="mt-10 divide-y divide-[#EAE6DF] border-y border-[#EAE6DF]">
               {FAQ_ITEMS.map((item, idx) => {
                 const open = openFaq === idx;
                 return (
-                  <div
-                    key={item.q}
-                    className="overflow-hidden rounded-2xl border border-[#EAE6DF] bg-[#F8F6F3]"
-                  >
+                  <div key={item.q}>
                     <button
                       type="button"
                       aria-expanded={open}
                       onClick={() => setOpenFaq(open ? null : idx)}
-                      className="flex min-h-[52px] w-full items-center justify-between gap-4 px-5 py-4 text-right text-base font-extrabold text-[#0F0F17] hover:bg-white/70 cursor-pointer"
+                      className="flex min-h-[60px] w-full items-center justify-between gap-4 py-5 text-right text-base font-extrabold text-[#0F0F17] transition-colors hover:text-[#6C3DFF] cursor-pointer sm:text-lg"
                     >
                       <span>{item.q}</span>
                       <span
-                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#EDE7FF] text-[#6C3DFF] transition-transform ${
-                          open ? 'rotate-45' : ''
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-all duration-200 ${
+                          open
+                            ? 'rotate-45 border-[#6C3DFF] bg-[#6C3DFF] text-white'
+                            : 'border-[#EAE6DF] bg-white text-[#0F0F17]'
                         }`}
                       >
                         <Plus className="h-4 w-4" />
                       </span>
                     </button>
-                    {open && (
-                      <div className="border-t border-[#EAE6DF] bg-white px-5 py-4 text-sm leading-relaxed text-[#525266]">
-                        {item.a}
-                      </div>
-                    )}
+                    <AnimatePresence initial={false}>
+                      {open && (
+                        <motion.div
+                          initial={{ height: 0, opacity: 0 }}
+                          animate={{ height: 'auto', opacity: 1 }}
+                          exit={{ height: 0, opacity: 0 }}
+                          transition={{ duration: 0.22, ease: 'easeInOut' }}
+                          className="overflow-hidden"
+                        >
+                          <p className="pb-5 text-sm leading-relaxed text-[#525266] sm:text-base">
+                            {item.a}
+                          </p>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
                 );
               })}
             </div>
           </div>
+
+          {/* Closing Editorial CTA Banner */}
+          <div className="mx-auto mt-16 max-w-6xl px-4 sm:px-6 lg:px-8">
+            <div className="relative overflow-hidden rounded-[2rem] bg-[#13111C] px-6 py-12 text-white sm:px-12 sm:py-16">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -left-16 -bottom-20 h-64 w-64 rotate-12 rounded-[3rem] bg-[#6C3DFF]/50 blur-2xl"
+              />
+              <div className="relative z-10 flex flex-col items-start justify-between gap-8 lg:flex-row lg:items-center">
+                <div className="max-w-xl space-y-3">
+                  <span className="inline-block rounded-full bg-[#C8FF00] px-3.5 py-1 text-xs font-black text-[#0F0F17]">
+                    המכללה האקדמית תל אביב-יפו
+                  </span>
+                  <h2 className="text-3xl font-black leading-tight sm:text-4xl">
+                    מוכנים להרגיש מה קורה כשקמפוס שלם קונה ביחד?
+                  </h2>
+                  <p className="text-sm leading-relaxed text-white/80 sm:text-base">
+                    הצטרפו חינם לפורטל הסטודנטים, התעדכנו באירועי האגודה והשפיעו
+                    על העסקאות הקבוצתיות הבאות ביפו.
+                  </p>
+                </div>
+                <Link
+                  to={isAuthenticated ? dashboardHref : '/register'}
+                  className="sp-btn-lime inline-flex shrink-0 items-center gap-2 px-7 py-4 text-base"
+                >
+                  <span>
+                    {isAuthenticated ? dashboardLabel : 'פתיחת חשבון חינם עכשיו'}
+                  </span>
+                  <ArrowLeft className="h-5 w-5" />
+                </Link>
+              </div>
+            </div>
+          </div>
         </section>
       </main>
 
-      {/* Clean Footer */}
+      {/* Editorial Footer */}
       <footer className="border-t border-[#EAE6DF] bg-[#F8F6F3] py-10">
         <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-5 px-4 sm:flex-row sm:items-center sm:px-6 lg:px-8">
           <BrandLogo
             size="sm"
-            subtitle="כוח הקנייה של הסטודנטים • הבעת עניין אינה התחייבות לרכישה"
+            subtitle="המכללה האקדמית תל אביב-יפו • הבעת עניין אינה התחייבות לרכישה"
           />
           <div className="flex flex-wrap items-center gap-4 text-sm font-bold text-[#525266]">
             <Link
@@ -573,13 +835,13 @@ export function LandingPage() {
                   to="/login"
                   className="inline-flex min-h-[44px] items-center px-1 hover:text-[#6C3DFF]"
                 >
-                  התחברות
+                  כניסה
                 </Link>
                 <Link
                   to="/register"
                   className="inline-flex min-h-[44px] items-center px-1 hover:text-[#6C3DFF]"
                 >
-                  הרשמה חדשה
+                  הצטרפות
                 </Link>
               </>
             )}

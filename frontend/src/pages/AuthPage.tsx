@@ -5,6 +5,7 @@ import {
   useNavigate,
   useSearchParams,
 } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import {
   ArrowRight,
   Building2,
@@ -12,8 +13,8 @@ import {
   Eye,
   EyeOff,
   Loader2,
-  QrCode,
   ShieldCheck,
+  Sparkles,
   UserCheck,
 } from 'lucide-react';
 import { getHomeRouteForRole } from '../api/auth';
@@ -26,6 +27,8 @@ import type { Campus } from '../types';
 interface AuthPageProps {
   initialMode: 'login' | 'register';
 }
+
+const DEFAULT_LAUNCH_CAMPUS_NAME = 'המכללה האקדמית תל אביב-יפו';
 
 export function AuthPage({ initialMode }: AuthPageProps) {
   const { login, register, isAuthenticated, student } = useAuth();
@@ -92,6 +95,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
     return <Navigate to={getHomeRouteForRole(student.role)} replace />;
   }
 
+  const showMultiCampusPicker = campuses.length > 1;
   const accentPrimary =
     mode === 'register' && activeCampus ? activeCampus.primary_color : '#6C3DFF';
   const accentSecondary =
@@ -154,7 +158,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
           email: trimmedEmail,
           password,
           campus_id: activeCampus?.id,
-          campus: activeCampus?.name,
+          campus: activeCampus?.name || DEFAULT_LAUNCH_CAMPUS_NAME,
           accepted_terms: acceptedTerms,
         });
         toast.success(`החשבון נוצר בהצלחה! ברוכים הבאים, ${user.full_name}`);
@@ -176,27 +180,33 @@ export function AuthPage({ initialMode }: AuthPageProps) {
 
   return (
     <div className="grid min-h-screen bg-[#F8F6F3] lg:grid-cols-12">
-      {/* Right Side (RTL start): Unified Production Form Panel */}
-      <div className="flex flex-col justify-between px-5 py-8 sm:px-10 lg:col-span-6 lg:px-14 xl:px-20">
+      {/* Right Side (RTL start): Editorial Unified Form Panel */}
+      <div className="flex flex-col justify-between px-5 py-7 sm:px-10 lg:col-span-6 lg:px-14 xl:px-20">
         <div className="flex items-center justify-between gap-2">
           <Link to="/">
-            <BrandLogo />
+            <BrandLogo size="sm" />
           </Link>
           <Link
             to="/"
-            className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-[#525266] transition-colors hover:text-[#0F0F17]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-bold text-[#525266] transition-colors hover:text-[#0F0F17]"
           >
             <ArrowRight className="h-4 w-4" />
             <span>חזרה לדף הבית</span>
           </Link>
         </div>
 
-        <div className="mx-auto my-8 w-full max-w-md">
-          {/* Unified Pill Tab Switcher (Login / Registration only) */}
+        <motion.div
+          key={mode}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.25 }}
+          className="mx-auto my-8 w-full max-w-md"
+        >
+          {/* Unified Animated layoutId Pill Switcher */}
           <div
             role="tablist"
             aria-label="בחירת מצב התחברות או הרשמה"
-            className="grid grid-cols-2 rounded-2xl border border-[#EAE6DF] bg-white p-1.5 shadow-xs"
+            className="relative grid grid-cols-2 rounded-full border border-[#EAE6DF] bg-white p-1"
           >
             <button
               id="auth-tab-login"
@@ -204,12 +214,17 @@ export function AuthPage({ initialMode }: AuthPageProps) {
               aria-selected={mode === 'login'}
               type="button"
               onClick={() => switchMode('login')}
-              className={`min-h-[44px] rounded-xl py-2.5 text-sm font-extrabold transition-all cursor-pointer ${
-                mode === 'login'
-                  ? 'bg-[#EDE7FF] text-[#5B2EE6]'
-                  : 'text-[#525266] hover:text-[#0F0F17]'
+              className={`relative z-10 min-h-[44px] rounded-full py-2.5 text-sm font-extrabold transition-colors cursor-pointer ${
+                mode === 'login' ? 'text-white' : 'text-[#525266] hover:text-[#0F0F17]'
               }`}
             >
+              {mode === 'login' && (
+                <motion.span
+                  layoutId="auth-mode-pill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                  className="absolute inset-0 -z-10 rounded-full bg-[#13111C]"
+                />
+              )}
               התחברות
             </button>
             <button
@@ -218,39 +233,120 @@ export function AuthPage({ initialMode }: AuthPageProps) {
               aria-selected={mode === 'register'}
               type="button"
               onClick={() => switchMode('register')}
-              className={`min-h-[44px] rounded-xl py-2.5 text-sm font-extrabold transition-all cursor-pointer ${
+              className={`relative z-10 min-h-[44px] rounded-full py-2.5 text-sm font-extrabold transition-colors cursor-pointer ${
                 mode === 'register'
-                  ? 'text-white shadow-sm'
+                  ? 'text-white'
                   : 'text-[#525266] hover:text-[#0F0F17]'
               }`}
-              style={
-                mode === 'register'
-                  ? {
-                      background: `linear-gradient(135deg, ${accentPrimary} 0%, ${accentSecondary} 100%)`,
-                    }
-                  : undefined
-              }
             >
+              {mode === 'register' && (
+                <motion.span
+                  layoutId="auth-mode-pill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                  className="absolute inset-0 -z-10 rounded-full"
+                  style={{
+                    background: `linear-gradient(135deg, ${accentPrimary} 0%, ${accentSecondary} 100%)`,
+                  }}
+                />
+              )}
               הרשמה חדשה
             </button>
           </div>
 
-          <div className="mt-6">
-            <h1 className="text-2xl font-black text-[#0F0F17] sm:text-3xl">
+          <div className="mt-7">
+            <h1 className="text-2xl font-black tracking-tight text-[#0F0F17] sm:text-3xl">
               {mode === 'login'
                 ? 'ברוכים השבים ל-Student Power'
-                : 'פתיחת חשבון סטודנט בחינם'}
+                : 'הצטרפות חינם לקמפוס'}
             </h1>
             <p className="mt-1.5 text-sm text-[#525266]">
               {mode === 'login'
-                ? 'הזינו את פרטי החשבון שלכם כדי להיכנס לסביבת העבודה שלכם.'
-                : 'בחרו את מוסד הלימודים שלכם ותקבלו גישה מיידית להטבות ולשוברי QR.'}
+                ? 'התחברו עם האימייל והסיסמה שלכם כדי להיכנס לחשבון האישי.'
+                : 'גישה מלאה להטבות הסטודנטים, קבוצות הרכישה ולוח הודעות האגודה.'}
             </p>
           </div>
 
           <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
             {mode === 'register' && (
               <>
+                {/* Single-Campus Branded Badge (or Picker if >1 active campus exists) */}
+                {loadingCampuses ? (
+                  <div className="h-12 animate-pulse rounded-2xl bg-white" />
+                ) : showMultiCampusPicker ? (
+                  <div>
+                    <span className="mb-2 flex items-center gap-1.5 text-sm font-bold text-[#0F0F17]">
+                      <Building2 className="h-4 w-4 text-[#525266]" />
+                      <span>בחירת מוסד לימודים</span>
+                    </span>
+                    <div className="grid grid-cols-1 gap-2">
+                      {campuses.map((campus) => {
+                        const isSelected = campus.id === activeCampus?.id;
+                        return (
+                          <button
+                            key={campus.id}
+                            id={`campus-option-${campus.id}`}
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => setSelectedCampusId(campus.id)}
+                            className={`flex min-h-[48px] items-center justify-between rounded-2xl border-2 px-4 py-3 text-right transition-all cursor-pointer ${
+                              isSelected
+                                ? 'bg-white shadow-sm'
+                                : 'border-[#EAE6DF] bg-white/80 hover:bg-white'
+                            }`}
+                            style={
+                              isSelected
+                                ? { borderColor: campus.primary_color }
+                                : undefined
+                            }
+                          >
+                            <div className="flex items-center gap-3">
+                              <span
+                                className="h-3.5 w-3.5 shrink-0 rounded-full"
+                                style={{
+                                  background: `linear-gradient(135deg, ${campus.primary_color}, ${campus.secondary_color})`,
+                                }}
+                              />
+                              <span className="text-sm font-bold text-[#0F0F17]">
+                                {campus.name}
+                              </span>
+                            </div>
+                            {isSelected && (
+                              <span
+                                className="flex h-5 w-5 items-center justify-center rounded-full text-white"
+                                style={{ backgroundColor: campus.primary_color }}
+                              >
+                                <Check className="h-3.5 w-3.5" strokeWidth={3} />
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    id="register-single-campus-badge"
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-[#DDD6FE] bg-[#EDE7FF]/70 px-4 py-3"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#13111C] text-[#C8FF00]">
+                        <Building2 className="h-4 w-4" />
+                      </span>
+                      <div>
+                        <p className="text-[11px] font-bold text-[#5B2EE6]">
+                          מוסד לימודים משויך
+                        </p>
+                        <p className="text-sm font-black text-[#0F0F17]">
+                          {activeCampus?.name || DEFAULT_LAUNCH_CAMPUS_NAME}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-[#5B2EE6]">
+                      פעיל
+                    </span>
+                  </div>
+                )}
+
                 <div>
                   <label
                     htmlFor="auth-fullname"
@@ -282,69 +378,6 @@ export function AuthPage({ initialMode }: AuthPageProps) {
                     </p>
                   )}
                 </div>
-
-                {/* Visual Campus Selector */}
-                <div>
-                  <span className="mb-2 flex items-center gap-1.5 text-sm font-bold text-[#0F0F17]">
-                    <Building2 className="h-4 w-4 text-[#525266]" />
-                    <span>בחירת מוסד לימודים</span>
-                  </span>
-                  {loadingCampuses ? (
-                    <div className="space-y-2">
-                      {[1, 2, 3].map((n) => (
-                        <div
-                          key={n}
-                          className="h-12 animate-pulse rounded-2xl bg-white"
-                        />
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 gap-2">
-                      {campuses.map((campus) => {
-                        const isSelected = campus.id === activeCampus?.id;
-                        return (
-                          <button
-                            key={campus.id}
-                            id={`campus-option-${campus.id}`}
-                            type="button"
-                            aria-pressed={isSelected}
-                            onClick={() => setSelectedCampusId(campus.id)}
-                            className={`flex min-h-[48px] items-center justify-between rounded-2xl border-2 px-4 py-3 text-right transition-all cursor-pointer ${
-                              isSelected
-                                ? 'bg-white shadow-sm'
-                                : 'border-[#EAE6DF] bg-white/80 hover:bg-white'
-                            }`}
-                            style={
-                              isSelected
-                                ? { borderColor: campus.primary_color }
-                                : undefined
-                            }
-                          >
-                            <div className="flex items-center gap-3">
-                              <span
-                                className="h-4 w-4 shrink-0 rounded-full shadow-xs"
-                                style={{
-                                  background: `linear-gradient(135deg, ${campus.primary_color}, ${campus.secondary_color})`,
-                                }}
-                              />
-                              <span className="text-sm font-bold text-[#0F0F17]">
-                                {campus.name}
-                              </span>
-                            </div>
-                            {isSelected && (
-                              <span
-                                className="flex h-5 w-5 items-center justify-center rounded-full text-white"
-                                style={{ backgroundColor: campus.primary_color }}
-                              >
-                                <Check className="h-3.5 w-3.5" strokeWidth={3} />
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
               </>
             )}
 
@@ -370,7 +403,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
                     setFieldErrors((prev) => ({ ...prev, email: undefined }));
                   }
                 }}
-                placeholder="name@campus.ac.il"
+                placeholder="name@mta.ac.il"
                 className={`sp-input text-left ${fieldErrors.email ? 'border-[#EF4444]' : ''}`}
               />
               {fieldErrors.email ? (
@@ -442,6 +475,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
                   <input
                     id="auth-accept-terms"
                     type="checkbox"
+                    required
                     checked={acceptedTerms}
                     aria-invalid={Boolean(fieldErrors.terms)}
                     aria-describedby={fieldErrors.terms ? 'auth-terms-err' : undefined}
@@ -496,9 +530,12 @@ export function AuthPage({ initialMode }: AuthPageProps) {
               id="auth-submit-btn"
               type="submit"
               disabled={isSubmitting}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl px-5 py-3.5 text-sm font-extrabold text-white shadow-lg transition-all hover:brightness-105 disabled:opacity-60 cursor-pointer"
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full px-5 py-3.5 text-sm font-extrabold text-white shadow-lg transition-all hover:brightness-105 disabled:opacity-60 cursor-pointer"
               style={{
-                background: `linear-gradient(135deg, ${accentPrimary} 0%, ${accentSecondary} 100%)`,
+                background:
+                  mode === 'login'
+                    ? '#13111C'
+                    : `linear-gradient(135deg, ${accentPrimary} 0%, ${accentSecondary} 100%)`,
               }}
             >
               {isSubmitting ? (
@@ -508,74 +545,97 @@ export function AuthPage({ initialMode }: AuthPageProps) {
                 </>
               ) : (
                 <span>
-                  {mode === 'login' ? 'התחברות' : 'יצירת חשבון וכניסה לקמפוס'}
+                  {mode === 'login' ? 'כניסה לחשבון' : 'פתיחת חשבון וכניסה לקמפוס'}
                 </span>
               )}
             </button>
           </form>
-        </div>
+        </motion.div>
 
-        <p className="text-center text-xs font-medium text-[#525266]">
-          Student Power • מאובטח ומופרד לפי מוסד לימודים והרשאות
-        </p>
+        <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-medium text-[#525266]">
+          <span>Student Power • המכללה האקדמית תל אביב-יפו</span>
+          <Link to="/terms" className="hover:text-[#6C3DFF] hover:underline">
+            תקנון
+          </Link>
+          <Link to="/privacy" className="hover:text-[#6C3DFF] hover:underline">
+            פרטיות
+          </Link>
+        </div>
       </div>
 
-      {/* Left Side (RTL end): Dynamic Campus Brand Showcase */}
+      {/* Left Side (RTL end): Editorial Deep Indigo-Ink + Diagonal Violet Ribbon Panel */}
       <div
         id="auth-showcase-panel"
-        className="relative hidden flex-col justify-between overflow-hidden p-12 text-white transition-all duration-500 lg:col-span-6 lg:flex"
-        style={{
-          background: `linear-gradient(135deg, ${accentPrimary} 0%, ${accentSecondary} 100%)`,
-        }}
+        className="relative hidden flex-col justify-between overflow-hidden bg-[#13111C] p-12 text-white lg:col-span-6 lg:flex"
       >
+        {/* Diagonal Graphic Ribbon */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -left-24 -top-24 h-96 w-96 -rotate-12 rounded-[4rem] opacity-85 transition-all duration-500"
+          style={{
+            background: `linear-gradient(135deg, ${accentPrimary} 0%, ${accentSecondary} 100%)`,
+          }}
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-24 -right-20 h-72 w-72 rotate-12 rounded-[3rem] border border-white/10 bg-[#C8FF00]/10"
+        />
+
         <div className="relative z-10 flex items-center justify-between">
           <BrandLogo inverted />
-          {activeCampus && (
-            <span className="rounded-full bg-white/15 px-3.5 py-1 text-xs font-bold backdrop-blur-sm">
-              {activeCampus.name}
-            </span>
-          )}
+          <span className="rounded-full bg-[#C8FF00] px-3.5 py-1 text-xs font-black text-[#0F0F17]">
+            {activeCampus?.name || DEFAULT_LAUNCH_CAMPUS_NAME}
+          </span>
         </div>
 
         <div className="relative z-10 my-auto max-w-lg space-y-6">
           <div className="space-y-3">
-            <p className="text-xs font-bold uppercase tracking-wider text-white/80">
-              {mode === 'register' ? 'הקמפוס שבחרת' : 'כוח הקנייה של הסטודנטים'}
+            <p className="inline-flex items-center gap-1.5 text-xs font-extrabold tracking-wider text-[#C8FF00]">
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>כוח הקנייה הקבוצתי של הקמפוס</span>
             </p>
-            <h2 className="text-4xl font-black leading-tight">
+            <h2 className="text-4xl font-black leading-[1.1] tracking-tight">
               {mode === 'register' && activeCampus
                 ? activeCampus.banner_title
-                : 'הטבות קמפוס, שוברי QR ורכישות קבוצתיות במקום אחד.'}
+                : 'הטבות קמפוס, רכש קבוצתי ולוח האגודה במקום אחד.'}
             </h2>
-            <p className="text-base leading-relaxed text-white/90">
+            <p className="text-base leading-relaxed text-white/85">
               {mode === 'register' && activeCampus
                 ? activeCampus.banner_subtitle
-                : 'התחברו לפורטל המוסד האקדמי שלכם כדי לממש הטבות בלעדיות, להביע עניין בקמפיינים קבוצתיים ולהתעדכן באירועי האגודה.'}
+                : 'נכנסים לחשבון הסטודנטים ומקבלים גישה ישירה לכל מה שקורה במכללה האקדמית תל אביב-יפו.'}
             </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-3.5 pt-2">
-            <div className="rounded-2xl border border-white/20 bg-white/12 p-4 backdrop-blur-md">
-              <QrCode className="h-6 w-6 text-white" />
-              <p className="mt-3 text-sm font-extrabold">שוברי QR דיגיטליים</p>
-              <p className="mt-1 text-xs leading-relaxed text-white/80">
-                מימוש מהיר בקופה עם קוד הזמנה אישי ומעקב סטטוס.
-              </p>
+          <div className="divide-y divide-white/15 border-y border-white/15">
+            <div className="flex items-start gap-3.5 py-4">
+              <UserCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#C8FF00]" />
+              <div>
+                <p className="text-sm font-extrabold text-white">
+                  קהילת סטודנטים מאומתת
+                </p>
+                <p className="mt-0.5 text-xs leading-relaxed text-white/75">
+                  לוח הודעות רשמי של אגודת הסטודנטים, אירועי קמפוס והטבות שוטפות.
+                </p>
+              </div>
             </div>
-            <div className="rounded-2xl border border-white/20 bg-white/12 p-4 backdrop-blur-md">
-              <UserCheck className="h-6 w-6 text-white" />
-              <p className="mt-3 text-sm font-extrabold">קהילה מאומתת</p>
-              <p className="mt-1 text-xs leading-relaxed text-white/80">
-                לוח הודעות רשמי של האגודה, אירועים והטבות מקומיות.
-              </p>
+            <div className="flex items-start gap-3.5 py-4">
+              <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#C8FF00]" />
+              <div>
+                <p className="text-sm font-extrabold text-white">
+                  הבעת עניין ללא התחייבות כספית
+                </p>
+                <p className="mt-0.5 text-xs leading-relaxed text-white/75">
+                  מצטרפים לקמפיינים קבוצתיים בקליק בלי להזין אשראי ומחליטים רק מול
+                  הצעה סופית.
+                </p>
+              </div>
             </div>
           </div>
         </div>
 
-        <div className="relative z-10 flex items-center gap-2 text-xs font-semibold text-white/85">
-          <ShieldCheck className="h-4 w-4" />
-          <span>הבעת עניין בקמפיינים היא ללא התחייבות וללא הזנת אשראי</span>
-        </div>
+        <p className="relative z-10 text-xs font-semibold text-white/70">
+          Student Power • המכללה האקדמית תל אביב-יפו
+        </p>
       </div>
     </div>
   );

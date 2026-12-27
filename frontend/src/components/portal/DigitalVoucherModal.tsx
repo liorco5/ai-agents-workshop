@@ -86,7 +86,7 @@ export function DigitalVoucherModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="voucher-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F0F17]/60 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#13111C]/70 p-4 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
@@ -97,7 +97,7 @@ export function DigitalVoucherModal({
         <div
           className="relative px-5 pb-6 pt-5 text-white sm:px-6"
           style={{
-            background: `linear-gradient(135deg, ${primaryColor} 0%, ${secondaryColor} 100%)`,
+            background: `linear-gradient(135deg, #13111C 0%, ${primaryColor} 68%, ${secondaryColor} 100%)`,
           }}
         >
           <div className="flex items-center justify-between gap-3">
@@ -115,7 +115,7 @@ export function DigitalVoucherModal({
 
           <div className="mt-5 flex items-start justify-between gap-3">
             <div className="space-y-1">
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-xs font-bold backdrop-blur-sm">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-[#C8FF00] px-3 py-1 text-xs font-black text-[#0F0F17]">
                 <Ticket className="h-3.5 w-3.5" />
                 <span>{voucher.discount_label}</span>
               </div>
@@ -131,7 +131,7 @@ export function DigitalVoucherModal({
               </p>
             </div>
 
-            <div className="shrink-0 rounded-2xl bg-white/18 px-3.5 py-2 text-center backdrop-blur-sm tabular-nums">
+            <div className="shrink-0 rounded-2xl border border-white/15 bg-white/12 px-3.5 py-2 text-center backdrop-blur-sm tabular-nums">
               <p className="text-[11px] font-medium text-white/85">מחיר הטבה</p>
               <p className="text-xl font-black">
                 {voucher.price === 0 ? 'חינם' : `₪${voucher.price.toLocaleString('he-IL')}`}

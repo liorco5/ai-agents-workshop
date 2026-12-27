@@ -504,11 +504,12 @@ export function UnionCmsPage() {
           <>
             {/* OVERVIEW */}
             {activeTab === 'overview' && (
-              <div className="space-y-6">
-                <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-                  <div className="sp-card p-5 text-right">
-                    <div className="flex items-center justify-between">
-                      <p className="text-xs font-bold text-[#525266]">סטודנטים בקמפוס</p>
+              <div className="space-y-8">
+                {/* Open Hairline-Divided Campus KPI Strip */}
+                <div className="grid grid-cols-2 divide-x divide-x-reverse divide-[#EAE6DF] border-y border-[#EAE6DF] lg:grid-cols-5">
+                  <div className="px-4 py-5 text-right">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-extrabold text-[#525266]">סטודנטים בקמפוס</p>
                       <Users className="h-4 w-4 text-[#6C3DFF]" />
                     </div>
                     <p className="mt-2 text-3xl font-black text-[#0F0F17] tabular-nums">
@@ -536,15 +537,20 @@ export function UnionCmsPage() {
                       val: `${unionStats?.redeemed_vouchers_count ?? redemptions.filter((r) => r.status === 'redeemed').length} / ${unionStats?.total_vouchers_count ?? redemptions.length}`,
                       tab: 'verify' as UnionSection,
                     },
-                  ].map((kpi) => (
+                  ].map((kpi, idx) => (
                     <button
                       key={kpi.label}
                       type="button"
                       onClick={() => setActiveTab(kpi.tab)}
-                      className="sp-card p-5 text-right cursor-pointer"
+                      className={`px-4 py-5 text-right transition-colors hover:bg-white/75 cursor-pointer ${
+                        idx >= 1 ? 'border-t border-[#EAE6DF] lg:border-t-0' : ''
+                      } ${idx === 3 ? 'col-span-2 lg:col-span-1' : ''}`}
                     >
-                      <p className="text-xs font-bold text-[#525266]">{kpi.label}</p>
-                      <p className="mt-2 text-2xl font-black text-[#5B2EE6] tabular-nums sm:text-3xl">
+                      <p className="text-xs font-extrabold text-[#525266]">{kpi.label}</p>
+                      <p
+                        dir="ltr"
+                        className="mt-2 inline-block text-2xl font-black text-[#5B2EE6] tabular-nums sm:text-3xl"
+                      >
                         {kpi.val}
                       </p>
                     </button>
@@ -552,23 +558,28 @@ export function UnionCmsPage() {
                 </div>
 
                 <div
-                  className="rounded-3xl p-7 text-white shadow-md"
+                  className="rounded-[2rem] bg-[#13111C] p-7 text-white shadow-xl sm:p-9"
                   style={{
                     backgroundImage: bannerImageUrl
-                      ? `linear-gradient(125deg, ${primaryColor}EE, ${secondaryColor}CC), url(${resolveMediaUrl(bannerImageUrl)})`
-                      : `linear-gradient(125deg, ${primaryColor}, ${secondaryColor})`,
+                      ? `linear-gradient(125deg, #13111CF0 0%, ${primaryColor}DD 60%, ${secondaryColor}BB 100%), url(${resolveMediaUrl(bannerImageUrl)})`
+                      : `linear-gradient(125deg, #13111C 0%, ${primaryColor} 65%, ${secondaryColor} 100%)`,
                     backgroundSize: 'cover',
                     backgroundPosition: 'center',
                   }}
                 >
-                  <p className="text-xs font-bold opacity-90">באנר הקמפוס הנוכחי</p>
-                  <h2 className="mt-2 text-2xl font-black">{bannerTitle}</h2>
-                  <p className="mt-1 max-w-2xl text-sm opacity-95">{bannerSubtitle}</p>
+                  <span className="inline-block rounded-full bg-[#C8FF00] px-3 py-0.5 text-xs font-black text-[#0F0F17]">
+                    באנר הקמפוס הנוכחי
+                  </span>
+                  <h2 className="mt-3 text-2xl font-black tracking-tight sm:text-3xl">
+                    {bannerTitle}
+                  </h2>
+                  <p className="mt-1.5 max-w-2xl text-sm text-white/90">
+                    {bannerSubtitle}
+                  </p>
                   <button
                     type="button"
                     onClick={() => setActiveTab('banner')}
-                    className="mt-4 min-h-[44px] rounded-xl bg-white px-4 py-2 text-xs font-extrabold cursor-pointer"
-                    style={{ color: primaryColor }}
+                    className="sp-btn-lime mt-5 inline-flex items-center px-5 py-2.5 text-xs cursor-pointer"
                   >
                     ערוך באנר קמפוס
                   </button>

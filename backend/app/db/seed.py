@@ -45,7 +45,7 @@ def _seed_campuses_if_empty(db: Session) -> list[Campus]:
             "banner_title": "כוח הקנייה של קמפוס רמת אביב",
             "banner_subtitle": "הנחות סטודנטים בקמפוס ומחוצה לו, קבוצות רכישה ועדכוני האגודה בזמן אמת.",
             "banner_image_url": "https://images.unsplash.com/photo-1541339907198-e08756dedf3f?auto=format&fit=crop&w=1400&q=80",
-            "is_active": True,
+            "is_active": False,
         },
         {
             "name": "אוניברסיטת בן-גוריון",
@@ -55,7 +55,7 @@ def _seed_campuses_if_empty(db: Session) -> list[Campus]:
             "banner_title": "סטודנטים בנגב קונים חכם יחד",
             "banner_subtitle": "ההטבות הכי שוות בבאר שבע, אירועי אגודה ורכישות קבוצתיות ללא התחייבות.",
             "banner_image_url": "https://images.unsplash.com/photo-1562774053-701939374585?auto=format&fit=crop&w=1400&q=80",
-            "is_active": True,
+            "is_active": False,
         },
     ]
 

@@ -88,12 +88,40 @@ def _register_student(
     return resp.json()
 
 
+def _get_or_activate_campus(client: TestClient, admin_token: str, code: str) -> dict:
+    all_campuses = client.get(
+        "/api/v1/campuses",
+        params={"include_inactive": "true"},
+        headers=_auth(admin_token),
+    ).json()
+    target = next(c for c in all_campuses if c["code"] == code)
+    if not target["is_active"]:
+        resp = client.patch(
+            f"/api/v1/campuses/{target['id']}",
+            headers=_auth(admin_token),
+            json={"is_active": True},
+        )
+        assert resp.status_code == 200
+        return resp.json()
+    return target
+
+
 def test_health_campuses_and_seeded_campaigns(client: TestClient):
     assert client.get("/health").status_code == 200
 
-    campuses = client.get("/api/v1/campuses").json()
-    assert len(campuses) == 3
-    assert {c["code"] for c in campuses} == {"mta", "tau", "bgu"}
+    # Launch default: only MTA is publicly active
+    public_campuses = client.get("/api/v1/campuses").json()
+    assert len(public_campuses) == 1
+    assert public_campuses[0]["code"] == "mta"
+
+    # Multi-campus schema remains intact for Super Admin activation
+    admin = _login_admin(client)
+    all_campuses = client.get(
+        "/api/v1/campuses",
+        params={"include_inactive": "true"},
+        headers=_auth(admin["access_token"]),
+    ).json()
+    assert {c["code"] for c in all_campuses} == {"mta", "tau", "bgu"}
 
     campaigns = client.get("/api/v1/campaigns").json()
     assert campaigns["total"] >= 3
@@ -158,11 +186,9 @@ def test_auth_lifecycle_profile_update_and_demand_qualification(client: TestClie
 
 
 def test_strict_rbac_isolation_and_cross_campus_protection(client: TestClient):
-    campuses = client.get("/api/v1/campuses").json()
-    mta = next(c for c in campuses if c["code"] == "mta")
-    tau = next(c for c in campuses if c["code"] == "tau")
-
     admin = _login_admin(client)
+    mta = _get_or_activate_campus(client, admin["access_token"], "mta")
+    tau = _get_or_activate_campus(client, admin["access_token"], "tau")
     student = _register_student(
         client, full_name="נועה כהן", email="noa@mta.ac.il", campus_id=mta["id"]
     )
@@ -365,11 +391,9 @@ def test_campus_suspension_safe_delete_and_user_suspension_guards(client: TestCl
 def test_benefit_max_per_user_qr_verification_revocation_and_media_upload(
     client: TestClient,
 ):
-    campuses = client.get("/api/v1/campuses").json()
-    mta = next(c for c in campuses if c["code"] == "mta")
-    tau = next(c for c in campuses if c["code"] == "tau")
-
     admin = _login_admin(client)
+    mta = _get_or_activate_campus(client, admin["access_token"], "mta")
+    tau = _get_or_activate_campus(client, admin["access_token"], "tau")
     student = _register_student(
         client, full_name="שירה כהן", email="shira@mta.ac.il", campus_id=mta["id"]
     )
@@ -508,21 +532,19 @@ def test_legacy_schema_upgrade_is_idempotent(tmp_path: Path):
 
 
 def test_live_stats_endpoints_and_inactive_benefit_visibility(client: TestClient):
-    campuses = client.get("/api/v1/campuses").json()
-    mta = next(c for c in campuses if c["code"] == "mta")
-    tau = next(c for c in campuses if c["code"] == "tau")
-
-    # Initial public stats reflect exact live DB counts (0 fake students, 0 fake vouchers)
+    # Initial public stats reflect exact live DB counts (1 active MTA launch campus, 0 fake students, 0 fake vouchers)
     initial_public = client.get("/api/v1/public/stats")
     assert initial_public.status_code == 200
     pub0 = initial_public.json()
-    assert pub0["active_campuses"] == 3
+    assert pub0["active_campuses"] == 1
     assert pub0["registered_students"] == 0
     assert pub0["total_vouchers_claimed"] == 0
     assert pub0["active_benefits"] >= 4
     assert pub0["active_campaigns"] >= 3
 
     admin = _login_admin(client)
+    mta = _get_or_activate_campus(client, admin["access_token"], "mta")
+    tau = _get_or_activate_campus(client, admin["access_token"], "tau")
     student = _register_student(
         client, full_name="מאיה בר", email="maya@mta.ac.il", campus_id=mta["id"]
     )
@@ -612,7 +634,7 @@ def test_live_stats_endpoints_and_inactive_benefit_visibility(client: TestClient
     astats = admin_stats.json()
     assert astats["total_redemptions"] == 1
     assert astats["redeemed_vouchers"] == 1
-    assert astats["active_campuses"] == 3
+    assert astats["active_campuses"] == 2
 
     # Inactive benefit cannot be seen by unauthenticated or regular student even with include_inactive=true
     paused_benefit = client.post(

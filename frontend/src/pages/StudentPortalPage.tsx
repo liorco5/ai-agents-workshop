@@ -590,7 +590,7 @@ export function StudentPortalPage() {
               aria-label="חיפוש בפורטל הסטודנט"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="חיפוש הטבות, רכישות קבוצתיות, הודעות ואירועים..."
+              placeholder="חיפוש הטבות, קמפיינים ואירועים..."
               className="sp-input pr-10 text-sm"
             />
           </div>
@@ -607,27 +607,27 @@ export function StudentPortalPage() {
       }
     >
       <div className="space-y-7">
-        {/* Dynamic Diagonal Campus Hero Banner */}
+        {/* Dynamic Diagonal Editorial Campus Hero Banner */}
         {activeTab === 'home' && (
           <section
             id="campus-hero-banner"
-            className="relative overflow-hidden rounded-3xl border border-[#EAE6DF] p-7 text-white shadow-lg sm:p-9"
+            className="relative overflow-hidden rounded-[2rem] bg-[#13111C] p-7 text-white shadow-xl sm:p-10"
             style={{
               backgroundImage: campus?.banner_image_url
-                ? `linear-gradient(125deg, ${primaryColor}EE 0%, ${secondaryColor}D9 62%, ${primaryColor}99 100%), url(${resolveMediaUrl(campus.banner_image_url)})`
-                : `linear-gradient(125deg, ${primaryColor} 0%, ${secondaryColor} 100%)`,
+                ? `linear-gradient(125deg, #13111CF2 0%, ${primaryColor}DF 58%, ${secondaryColor}BB 100%), url(${resolveMediaUrl(campus.banner_image_url)})`
+                : `linear-gradient(125deg, #13111C 0%, ${primaryColor} 65%, ${secondaryColor} 100%)`,
               backgroundSize: 'cover',
               backgroundPosition: 'center',
             }}
           >
-            <div className="relative z-10 max-w-2xl space-y-3">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3.5 py-1 text-xs font-extrabold backdrop-blur-sm">
+            <div className="relative z-10 max-w-2xl space-y-3.5">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C8FF00] px-3.5 py-1 text-xs font-black text-[#0F0F17]">
                 <span>{student.campus}</span>
               </span>
-              <h1 className="text-2xl font-black leading-tight sm:text-4xl">
+              <h1 className="text-2xl font-black leading-[1.12] tracking-tight sm:text-4xl">
                 {campus?.banner_title || `שלום ${student.full_name}`}
               </h1>
-              <p className="text-sm leading-relaxed text-white/95 sm:text-base">
+              <p className="text-sm leading-relaxed text-white/90 sm:text-base">
                 {campus?.banner_subtitle ||
                   'כל ההטבות, הרכישות הקבוצתיות ועדכוני האגודה בקמפוס שלך.'}
               </p>
@@ -635,17 +635,16 @@ export function StudentPortalPage() {
                 <button
                   type="button"
                   onClick={() => setActiveTab('benefits')}
-                  className="min-h-[44px] rounded-xl bg-white px-4 py-2.5 text-xs font-extrabold shadow-sm transition-transform hover:-translate-y-0.5 cursor-pointer"
-                  style={{ color: primaryColor }}
+                  className="sp-btn-lime inline-flex items-center px-5 py-2.5 text-xs cursor-pointer"
                 >
                   לכל ההטבות והשוברים
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveTab('orders')}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white/20 px-4 py-2.5 text-xs font-extrabold text-white backdrop-blur-sm transition-colors hover:bg-white/30 cursor-pointer tabular-nums"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/25 bg-white/12 px-5 py-2.5 text-xs font-extrabold text-white backdrop-blur-sm transition-colors hover:bg-white/20 cursor-pointer tabular-nums"
                 >
-                  <QrCode className="h-4 w-4" />
+                  <QrCode className="h-4 w-4 text-[#C8FF00]" />
                   <span>ההזמנות שלי ({activeVouchersCount})</span>
                 </button>
               </div>
@@ -653,52 +652,64 @@ export function StudentPortalPage() {
           </section>
         )}
 
-        {/* Quick Category Cards on Home */}
+        {/* Open Hairline-Divided Campus Summary Strip (replaces boxy stat grid) */}
         {activeTab === 'home' && (
-          <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <section
+            aria-label="סיכום מהיר"
+            className="grid grid-cols-2 divide-x divide-x-reverse divide-[#EAE6DF] border-y border-[#EAE6DF] lg:grid-cols-4"
+          >
             {[
               {
                 tab: 'benefits' as StudentSection,
                 title: 'הטבות ושוברי QR',
-                count: `${benefits.length} זמינות`,
-                icon: <Gift className="h-5 w-5" />,
+                value: benefits.length,
+                unit: 'זמינות',
+                icon: <Gift className="h-4 w-4 text-[#6C3DFF]" />,
               },
               {
                 tab: 'orders' as StudentSection,
                 title: 'ההזמנות שלי',
-                count: `${activeVouchersCount} בתוקף`,
-                icon: <QrCode className="h-5 w-5" />,
+                value: activeVouchersCount,
+                unit: 'בתוקף',
+                icon: <QrCode className="h-4 w-4 text-[#6C3DFF]" />,
               },
               {
                 tab: 'campaigns' as StudentSection,
                 title: 'רכישות קבוצתיות',
-                count: `${campaigns.length} פעילים`,
-                icon: <Users className="h-5 w-5" />,
+                value: campaigns.length,
+                unit: 'פעילים',
+                icon: <Users className="h-4 w-4 text-[#6C3DFF]" />,
               },
               {
                 tab: 'announcements' as StudentSection,
                 title: 'לוח הודעות האגודה',
-                count: `${announcements.length} עדכונים`,
-                icon: <Megaphone className="h-5 w-5" />,
+                value: announcements.length,
+                unit: 'עדכונים',
+                icon: <Megaphone className="h-4 w-4 text-[#6C3DFF]" />,
               },
-            ].map((card) => (
+            ].map((item, idx) => (
               <button
-                key={card.tab}
+                key={item.tab}
                 type="button"
-                onClick={() => setActiveTab(card.tab)}
-                className="sp-card flex min-h-[76px] flex-col items-start gap-2.5 p-4 text-right sm:flex-row sm:items-center sm:gap-3.5 cursor-pointer"
+                onClick={() => setActiveTab(item.tab)}
+                className={`group flex flex-col items-start justify-between gap-2 px-3 py-4 text-right transition-colors hover:bg-white/75 sm:px-5 cursor-pointer ${
+                  idx >= 2 ? 'border-t border-[#EAE6DF] lg:border-t-0' : ''
+                }`}
               >
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#EDE7FF] text-[#6C3DFF] sm:h-11 sm:w-11">
-                  {card.icon}
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-extrabold leading-snug text-[#0F0F17]">
-                    {card.title}
-                  </p>
-                  <p className="mt-0.5 text-xs font-semibold text-[#525266] tabular-nums">
-                    {card.count}
-                  </p>
+                <div className="flex w-full items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold leading-snug text-[#525266] group-hover:text-[#0F0F17]">
+                    {item.title}
+                  </span>
+                  {item.icon}
                 </div>
+                <p className="flex items-baseline gap-1.5 tabular-nums">
+                  <span className="text-2xl font-black text-[#0F0F17]">
+                    {item.value}
+                  </span>
+                  <span className="text-xs font-bold text-[#525266]">
+                    {item.unit}
+                  </span>
+                </p>
               </button>
             ))}
           </section>
@@ -710,16 +721,16 @@ export function StudentPortalPage() {
           <>
             {/* HOME */}
             {activeTab === 'home' && (
-              <div className="space-y-8">
+              <div className="space-y-10">
                 <section className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-xl font-black text-[#0F0F17]">
+                  <div className="flex items-baseline justify-between border-b border-[#EAE6DF] pb-3">
+                    <h2 className="text-xl font-black tracking-tight text-[#0F0F17]">
                       הטבות חמות למימוש מיידי (QR)
                     </h2>
                     <button
                       type="button"
                       onClick={() => setActiveTab('benefits')}
-                      className="text-xs font-extrabold text-[#6C3DFF] hover:underline cursor-pointer"
+                      className="min-h-[36px] text-xs font-extrabold text-[#5B2EE6] hover:underline cursor-pointer"
                     >
                       הצג הכל
                     </button>
@@ -737,15 +748,16 @@ export function StudentPortalPage() {
                   )}
                 </section>
 
-                <section className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-xl font-black text-[#0F0F17]">
+                {/* Open Editorial Union Notice Bulletin (Hairline rows instead of nested boxes) */}
+                <section className="space-y-3">
+                  <div className="flex items-baseline justify-between border-b border-[#EAE6DF] pb-3">
+                    <h2 className="text-xl font-black tracking-tight text-[#0F0F17]">
                       לוח הודעות אגודת הסטודנטים
                     </h2>
                     <button
                       type="button"
                       onClick={() => setActiveTab('announcements')}
-                      className="text-xs font-extrabold text-[#6C3DFF] hover:underline cursor-pointer"
+                      className="min-h-[36px] text-xs font-extrabold text-[#5B2EE6] hover:underline cursor-pointer"
                     >
                       כל ההודעות
                     </button>
@@ -757,26 +769,31 @@ export function StudentPortalPage() {
                       description="הודעות מאגודת הסטודנטים שלך יופיעו כאן."
                     />
                   ) : (
-                    <div className="grid gap-4 md:grid-cols-2">
+                    <div className="divide-y divide-[#EAE6DF] border-b border-[#EAE6DF]">
                       {filteredAnnouncements.slice(0, 4).map((ann) => (
-                        <article key={ann.id} className="sp-card p-5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="rounded-full bg-[#EDE7FF] px-3 py-0.5 text-xs font-extrabold text-[#6C3DFF]">
+                        <article
+                          key={ann.id}
+                          className="grid gap-2 py-5 transition-colors hover:bg-white/60 sm:grid-cols-12 sm:items-start sm:gap-5 sm:px-3"
+                        >
+                          <div className="flex flex-wrap items-center gap-2 sm:col-span-3 sm:flex-col sm:items-start">
+                            <span className="rounded-full bg-[#EDE7FF] px-3 py-0.5 text-xs font-extrabold text-[#5B2EE6]">
                               {ann.tag}
                             </span>
                             {ann.pinned && (
-                              <span className="inline-flex items-center gap-1 text-xs font-bold text-[#6C3DFF]">
+                              <span className="inline-flex items-center gap-1 text-xs font-extrabold text-[#FF6B4A]">
                                 <Pin className="h-3.5 w-3.5" />
-                                נעוץ
+                                הודעה נעוצה
                               </span>
                             )}
                           </div>
-                          <h3 className="mt-3 text-base font-extrabold text-[#0F0F17]">
-                            {ann.title}
-                          </h3>
-                          <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
-                            {ann.body}
-                          </p>
+                          <div className="space-y-1 sm:col-span-9">
+                            <h3 className="text-base font-black text-[#0F0F17]">
+                              {ann.title}
+                            </h3>
+                            <p className="text-sm leading-relaxed text-[#525266]">
+                              {ann.body}
+                            </p>
+                          </div>
                         </article>
                       ))}
                     </div>
@@ -784,14 +801,14 @@ export function StudentPortalPage() {
                 </section>
 
                 <section className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-xl font-black text-[#0F0F17]">
+                  <div className="flex items-baseline justify-between border-b border-[#EAE6DF] pb-3">
+                    <h2 className="text-xl font-black tracking-tight text-[#0F0F17]">
                       רכישות קבוצתיות פעילות
                     </h2>
                     <button
                       type="button"
                       onClick={() => setActiveTab('campaigns')}
-                      className="text-xs font-extrabold text-[#6C3DFF] hover:underline cursor-pointer"
+                      className="min-h-[36px] text-xs font-extrabold text-[#5B2EE6] hover:underline cursor-pointer"
                     >
                       לכל הקמפיינים
                     </button>
@@ -863,9 +880,9 @@ export function StudentPortalPage() {
                         <article
                           key={v.id}
                           id={`my-voucher-card-${v.id}`}
-                          className="sp-card flex items-center justify-between gap-4 p-5"
+                          className="sp-card flex min-w-0 flex-col justify-between gap-4 overflow-hidden p-4 sm:flex-row sm:items-center sm:p-5"
                         >
-                          <div className="min-w-0 space-y-2">
+                          <div className="min-w-0 flex-1 space-y-2">
                             <div className="flex flex-wrap items-center gap-2">
                               <VoucherStatusBadge status={v.status} />
                               <span
@@ -875,7 +892,7 @@ export function StudentPortalPage() {
                                 {v.order_code}
                               </span>
                             </div>
-                            <h3 className="truncate text-base font-extrabold text-[#0F0F17]">
+                            <h3 className="break-words text-base font-extrabold leading-snug text-[#0F0F17] sm:truncate">
                               {v.benefit_title}
                             </h3>
                             <p className="text-xs font-semibold text-[#525266]">
@@ -885,7 +902,7 @@ export function StudentPortalPage() {
                               id={`open-voucher-btn-${v.id}`}
                               type="button"
                               onClick={() => setActiveVoucherModal(v)}
-                              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#EDE7FF] px-3.5 py-2 text-xs font-extrabold text-[#5B2EE6] transition-colors hover:bg-[#6C3DFF] hover:text-white cursor-pointer"
+                              className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#EDE7FF] px-3.5 py-2 text-xs font-extrabold text-[#5B2EE6] transition-colors hover:bg-[#6C3DFF] hover:text-white sm:w-auto cursor-pointer"
                             >
                               <QrCode className="h-3.5 w-3.5" />
                               <span>הצג כרטיס QR</span>
@@ -896,7 +913,7 @@ export function StudentPortalPage() {
                             type="button"
                             aria-label={`הצג קוד QR עבור ${v.benefit_title}`}
                             onClick={() => setActiveVoucherModal(v)}
-                            className={`shrink-0 rounded-2xl border border-[#EAE6DF] bg-[#F8F6F3] p-2.5 cursor-pointer ${
+                            className={`self-center shrink-0 rounded-2xl border border-[#EAE6DF] bg-[#F8F6F3] p-2.5 sm:self-auto cursor-pointer ${
                               !isActive ? 'opacity-40 grayscale' : ''
                             }`}
                           >

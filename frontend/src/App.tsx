@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import {
   BrowserRouter,
   Route,
@@ -6,21 +6,50 @@ import {
   useLocation,
   useNavigate,
 } from 'react-router-dom';
+import { MotionConfig } from 'framer-motion';
 import { Loader2 } from 'lucide-react';
 import { subscribeServerWaking, subscribeUnauthorized } from './api/client';
 import { RoleGuard } from './components/routing/RoleGuard';
 import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import { useToast } from './context/toastStore';
-import { AdminDashboardPage } from './pages/AdminDashboardPage';
-import { AuthPage } from './pages/AuthPage';
 import { ForbiddenPage } from './pages/ForbiddenPage';
 import { LandingPage } from './pages/LandingPage';
 import { NotFoundPage } from './pages/NotFoundPage';
-import { PrivacyPage } from './pages/PrivacyPage';
-import { StudentPortalPage } from './pages/StudentPortalPage';
-import { TermsPage } from './pages/TermsPage';
-import { UnionCmsPage } from './pages/UnionCmsPage';
+
+const AuthPage = lazy(() =>
+  import('./pages/AuthPage').then((m) => ({ default: m.AuthPage })),
+);
+const TermsPage = lazy(() =>
+  import('./pages/TermsPage').then((m) => ({ default: m.TermsPage })),
+);
+const PrivacyPage = lazy(() =>
+  import('./pages/PrivacyPage').then((m) => ({ default: m.PrivacyPage })),
+);
+const StudentPortalPage = lazy(() =>
+  import('./pages/StudentPortalPage').then((m) => ({
+    default: m.StudentPortalPage,
+  })),
+);
+const AdminDashboardPage = lazy(() =>
+  import('./pages/AdminDashboardPage').then((m) => ({
+    default: m.AdminDashboardPage,
+  })),
+);
+const UnionCmsPage = lazy(() =>
+  import('./pages/UnionCmsPage').then((m) => ({ default: m.UnionCmsPage })),
+);
+
+function RouteLoadingFallback() {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-[#F8F6F3] text-[#0F0F17]">
+      <div className="inline-flex items-center gap-2.5 rounded-full border border-[#EAE6DF] bg-white px-5 py-3 text-sm font-extrabold text-[#5B2EE6] shadow-sm">
+        <Loader2 className="h-4 w-4 animate-spin text-[#6C3DFF]" />
+        <span>טוען סביבת עבודה...</span>
+      </div>
+    </div>
+  );
+}
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -43,9 +72,9 @@ function ServerWakeBanner() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed inset-x-3 bottom-4 z-[110] mx-auto flex max-w-md items-center justify-center gap-2.5 rounded-2xl border border-[#DDD6FE] bg-white/95 px-4 py-3 text-sm font-extrabold text-[#5B2EE6] shadow-2xl backdrop-blur-md"
+      className="fixed inset-x-3 bottom-4 z-[110] mx-auto flex max-w-md items-center justify-center gap-2.5 rounded-full border border-white/15 bg-[#13111C]/95 px-5 py-3 text-sm font-extrabold text-white shadow-2xl backdrop-blur-md"
     >
-      <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#6C3DFF]" />
+      <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#C8FF00]" />
       <span>השרת מתעורר, עוד רגע אנחנו בפנים...</span>
     </div>
   );
@@ -70,81 +99,85 @@ function SessionExpiryListener() {
 
 export function App() {
   return (
-    <ToastProvider>
-      <AuthProvider>
-        <BrowserRouter>
-          <ScrollToTop />
-          <SessionExpiryListener />
-          <ServerWakeBanner />
-          <Routes>
-            {/* 1. Public Area & Legal Compliance Pages */}
-            <Route path="/" element={<LandingPage />} />
-            <Route path="/login" element={<AuthPage initialMode="login" />} />
-            <Route path="/register" element={<AuthPage initialMode="register" />} />
-            <Route path="/terms" element={<TermsPage />} />
-            <Route path="/privacy" element={<PrivacyPage />} />
+    <MotionConfig reducedMotion="user">
+      <ToastProvider>
+        <AuthProvider>
+          <BrowserRouter>
+            <ScrollToTop />
+            <SessionExpiryListener />
+            <ServerWakeBanner />
+            <Suspense fallback={<RouteLoadingFallback />}>
+              <Routes>
+                {/* 1. Public Area & Legal Compliance Pages */}
+                <Route path="/" element={<LandingPage />} />
+                <Route path="/login" element={<AuthPage initialMode="login" />} />
+                <Route path="/register" element={<AuthPage initialMode="register" />} />
+                <Route path="/terms" element={<TermsPage />} />
+                <Route path="/privacy" element={<PrivacyPage />} />
 
-            {/* 2. Authenticated Campus Portal (students never see management links; managers see discreet account-bound link) */}
-            <Route
-              path="/portal"
-              element={
-                <RoleGuard allowedRoles={['student', 'union_manager', 'super_admin']}>
-                  <StudentPortalPage />
-                </RoleGuard>
-              }
-            />
-            <Route
-              path="/portal/:section"
-              element={
-                <RoleGuard allowedRoles={['student', 'union_manager', 'super_admin']}>
-                  <StudentPortalPage />
-                </RoleGuard>
-              }
-            />
+                {/* 2. Authenticated Campus Portal (students never see management links; managers see discreet account-bound link) */}
+                <Route
+                  path="/portal"
+                  element={
+                    <RoleGuard allowedRoles={['student', 'union_manager', 'super_admin']}>
+                      <StudentPortalPage />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/portal/:section"
+                  element={
+                    <RoleGuard allowedRoles={['student', 'union_manager', 'super_admin']}>
+                      <StudentPortalPage />
+                    </RoleGuard>
+                  }
+                />
 
-            {/* 3. Union Manager Workspace — strictly union_manager */}
-            <Route
-              path="/union"
-              element={
-                <RoleGuard allowedRoles={['union_manager']}>
-                  <UnionCmsPage />
-                </RoleGuard>
-              }
-            />
-            <Route
-              path="/union/:section"
-              element={
-                <RoleGuard allowedRoles={['union_manager']}>
-                  <UnionCmsPage />
-                </RoleGuard>
-              }
-            />
+                {/* 3. Union Manager Workspace — strictly union_manager */}
+                <Route
+                  path="/union"
+                  element={
+                    <RoleGuard allowedRoles={['union_manager']}>
+                      <UnionCmsPage />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/union/:section"
+                  element={
+                    <RoleGuard allowedRoles={['union_manager']}>
+                      <UnionCmsPage />
+                    </RoleGuard>
+                  }
+                />
 
-            {/* 4. Super Admin Console — strictly super_admin */}
-            <Route
-              path="/admin"
-              element={
-                <RoleGuard allowedRoles={['super_admin']}>
-                  <AdminDashboardPage />
-                </RoleGuard>
-              }
-            />
-            <Route
-              path="/admin/:section"
-              element={
-                <RoleGuard allowedRoles={['super_admin']}>
-                  <AdminDashboardPage />
-                </RoleGuard>
-              }
-            />
+                {/* 4. Super Admin Console — strictly super_admin */}
+                <Route
+                  path="/admin"
+                  element={
+                    <RoleGuard allowedRoles={['super_admin']}>
+                      <AdminDashboardPage />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/admin/:section"
+                  element={
+                    <RoleGuard allowedRoles={['super_admin']}>
+                      <AdminDashboardPage />
+                    </RoleGuard>
+                  }
+                />
 
-            {/* Dedicated Error Pages */}
-            <Route path="/403" element={<ForbiddenPage />} />
-            <Route path="*" element={<NotFoundPage />} />
-          </Routes>
-        </BrowserRouter>
-      </AuthProvider>
-    </ToastProvider>
+                {/* Dedicated Error Pages */}
+                <Route path="/403" element={<ForbiddenPage />} />
+                <Route path="*" element={<NotFoundPage />} />
+              </Routes>
+            </Suspense>
+          </BrowserRouter>
+        </AuthProvider>
+      </ToastProvider>
+    </MotionConfig>
   );
 }
 

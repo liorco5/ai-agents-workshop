@@ -553,38 +553,47 @@ export function AdminDashboardPage() {
           <>
             {/* SYSTEM DASHBOARD KPIs */}
             {activeTab === 'dashboard' && overview && (
-              <div className="space-y-6">
-                <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              <div className="space-y-8">
+                {/* Open Hairline-Divided Executive KPI Strip */}
+                <div className="grid grid-cols-2 divide-x divide-x-reverse divide-[#EAE6DF] border-y border-[#EAE6DF] lg:grid-cols-4">
                   {[
                     {
                       label: 'משתמשים פעילים / סה״כ',
                       value: `${overview.active_users} / ${overview.total_users}`,
-                      icon: <Users className="h-5 w-5" />,
+                      icon: <Users className="h-4 w-4 text-[#6C3DFF]" />,
                     },
                     {
                       label: 'קמפוסים פעילים',
                       value: `${overview.active_campuses} / ${overview.total_campuses}`,
-                      icon: <Building2 className="h-5 w-5" />,
+                      icon: <Building2 className="h-4 w-4 text-[#6C3DFF]" />,
                     },
                     {
                       label: 'קמפיינים וביקושים',
-                      value: `${overview.total_campaigns} (${overview.total_demands} הצטרפויות)`,
-                      icon: <ShoppingBag className="h-5 w-5" />,
+                      value: `${overview.total_campaigns} (${overview.total_demands})`,
+                      icon: <ShoppingBag className="h-4 w-4 text-[#6C3DFF]" />,
                     },
                     {
                       label: 'שוברי QR (מומשו / סה״כ)',
                       value: `${overview.redeemed_vouchers} / ${overview.total_redemptions}`,
-                      icon: <QrCode className="h-5 w-5" />,
+                      icon: <QrCode className="h-4 w-4 text-[#6C3DFF]" />,
                     },
-                  ].map((kpi) => (
-                    <div key={kpi.label} className="sp-card p-5">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#EDE7FF] text-[#6C3DFF]">
+                  ].map((kpi, idx) => (
+                    <div
+                      key={kpi.label}
+                      className={`px-4 py-5 ${
+                        idx >= 2 ? 'border-t border-[#EAE6DF] lg:border-t-0' : ''
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-extrabold text-[#525266]">
+                          {kpi.label}
+                        </p>
                         {kpi.icon}
                       </div>
-                      <p className="mt-3 text-xs font-bold text-[#525266]">
-                        {kpi.label}
-                      </p>
-                      <p className="mt-1 text-xl font-black text-[#0F0F17] tabular-nums">
+                      <p
+                        dir="ltr"
+                        className="mt-2 inline-block text-2xl font-black text-[#0F0F17] tabular-nums"
+                      >
                         {kpi.value}
                       </p>
                     </div>
@@ -1015,7 +1024,7 @@ export function AdminDashboardPage() {
                                       },
                                     }))
                                   }
-                                  className="sp-input py-1.5 text-xs"
+                                  className="sp-input min-w-[190px] py-1.5 text-xs"
                                 >
                                   <option value="">ללא שיוך</option>
                                   {campuses.map((c) => (
@@ -1038,7 +1047,7 @@ export function AdminDashboardPage() {
                                       },
                                     }))
                                   }
-                                  className="sp-input py-1.5 text-xs font-bold disabled:opacity-60"
+                                  className="sp-input min-w-[130px] py-1.5 text-xs font-bold disabled:opacity-60"
                                 >
                                   <option value="student">student</option>
                                   <option value="union_manager">union_manager</option>

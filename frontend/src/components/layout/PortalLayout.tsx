@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import { BadgeCheck, LogOut, Menu, X } from 'lucide-react';
 import { useAuth } from '../../context/authContextStore';
 import { BrandLogo } from '../common/BrandLogo';
@@ -44,6 +45,7 @@ export function PortalLayout({
   const { student, logout } = useAuth();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const navLayoutScope = useId();
 
   const isExecutive = sidebarTheme === 'executive';
 
@@ -52,12 +54,12 @@ export function PortalLayout({
     navigate('/login', { replace: true });
   };
 
-  const sidebarContent = (
+  const renderSidebar = (scopeSuffix: string) => (
     <div
       className={`flex h-full flex-col justify-between overflow-y-auto px-4 py-5 ${
         isExecutive
-          ? 'bg-[#0F0F17] text-white'
-          : 'bg-white text-[#0F0F17]'
+          ? 'bg-[#13111C] text-white'
+          : 'bg-[#F8F6F3] text-[#0F0F17]'
       }`}
     >
       <div>
@@ -77,18 +79,18 @@ export function PortalLayout({
             type="button"
             onClick={() => setMobileOpen(false)}
             aria-label="סגור תפריט"
-            className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl p-2 lg:hidden cursor-pointer ${
+            className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full p-2 lg:hidden cursor-pointer ${
               isExecutive
                 ? 'text-white/80 hover:bg-white/10'
-                : 'text-[#525266] hover:bg-[#F8F6F3]'
+                : 'text-[#525266] hover:bg-white'
             }`}
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Workspace Navigation */}
-        <nav className="mt-5 space-y-1.5" aria-label={workspaceLabel}>
+        {/* Workspace Navigation with Framer Motion layoutId active indicator */}
+        <nav className="mt-5 space-y-1" aria-label={workspaceLabel}>
           {navItems.map((item) => {
             const active = item.id === activeNavId;
             return (
@@ -101,30 +103,51 @@ export function PortalLayout({
                   onSelectNav(item.id);
                   setMobileOpen(false);
                 }}
-                className={`flex min-h-[44px] w-full items-center justify-between rounded-2xl px-3.5 py-2.5 text-sm font-bold transition-all cursor-pointer ${
+                className={`relative flex min-h-[44px] w-full items-center justify-between rounded-2xl px-3.5 py-2.5 text-sm font-bold transition-colors cursor-pointer ${
                   isExecutive
                     ? active
-                      ? 'bg-[#6C3DFF] text-white shadow-sm'
-                      : 'text-white/80 hover:bg-white/10 hover:text-white'
+                      ? 'text-white'
+                      : 'text-white/75 hover:bg-white/6 hover:text-white'
                     : active
-                      ? 'bg-[#EDE7FF] text-[#5B2EE6] shadow-xs'
-                      : 'text-[#525266] hover:bg-[#F8F6F3] hover:text-[#0F0F17]'
+                      ? 'text-[#0F0F17]'
+                      : 'text-[#525266] hover:bg-white/70 hover:text-[#0F0F17]'
                 }`}
               >
-                <span className="inline-flex items-center gap-2.5">
-                  {item.icon}
+                {active && (
+                  <motion.span
+                    layoutId={`nav-pill-${navLayoutScope}-${scopeSuffix}`}
+                    transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                    className={`absolute inset-0 rounded-2xl ${
+                      isExecutive
+                        ? 'bg-[#6C3DFF] shadow-sm'
+                        : 'border border-[#EAE6DF] bg-white shadow-xs'
+                    }`}
+                  />
+                )}
+                <span className="relative z-10 inline-flex items-center gap-2.5">
+                  <span
+                    className={
+                      active
+                        ? isExecutive
+                          ? 'text-[#C8FF00]'
+                          : 'text-[#6C3DFF]'
+                        : ''
+                    }
+                  >
+                    {item.icon}
+                  </span>
                   <span>{item.label}</span>
                 </span>
                 {item.badge !== undefined && item.badge !== 0 && (
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                    className={`relative z-10 rounded-full px-2 py-0.5 text-[11px] font-extrabold tabular-nums ${
                       isExecutive
                         ? active
-                          ? 'bg-white/20 text-white'
+                          ? 'bg-[#C8FF00] text-[#0F0F17]'
                           : 'bg-white/12 text-white/85'
                         : active
-                          ? 'bg-[#6C3DFF] text-white'
-                          : 'bg-[#F8F6F3] text-[#0F0F17]'
+                          ? 'bg-[#EDE7FF] text-[#5B2EE6]'
+                          : 'bg-[#EAE6DF]/70 text-[#525266]'
                     }`}
                   >
                     {item.badge}
@@ -137,7 +160,7 @@ export function PortalLayout({
       </div>
 
       {/* Bottom Authenticated Account Block */}
-      <div className="mt-6 space-y-3">
+      <div className="mt-6 space-y-3 border-t border-[#EAE6DF]/80 pt-4">
         {/* Account-bound management link (rendered ONLY when role permits; NEVER for regular students) */}
         {managementSwitch && (
           <Link
@@ -147,18 +170,14 @@ export function PortalLayout({
             className={`flex min-h-[44px] items-center gap-2.5 rounded-2xl border px-3.5 py-2.5 text-xs font-extrabold transition-all ${
               isExecutive
                 ? 'border-white/15 bg-white/8 text-white hover:bg-white/15'
-                : 'border-[#DDD6FE] bg-[#EDE7FF]/70 text-[#5B2EE6] hover:bg-[#EDE7FF]'
+                : 'border-[#13111C]/15 bg-[#13111C] text-white hover:bg-[#221D33]'
             }`}
           >
-            <span className="shrink-0">{managementSwitch.icon}</span>
+            <span className="shrink-0 text-[#C8FF00]">{managementSwitch.icon}</span>
             <span className="min-w-0 flex-1">
               <span className="block truncate">{managementSwitch.label}</span>
               {managementSwitch.description && (
-                <span
-                  className={`block truncate text-[11px] font-medium ${
-                    isExecutive ? 'text-white/70' : 'text-[#525266]'
-                  }`}
-                >
+                <span className="block truncate text-[11px] font-medium text-white/75">
                   {managementSwitch.description}
                 </span>
               )}
@@ -171,7 +190,7 @@ export function PortalLayout({
             className={`rounded-2xl border p-3.5 ${
               isExecutive
                 ? 'border-white/10 bg-white/5'
-                : 'border-[#EAE6DF] bg-[#F8F6F3]'
+                : 'border-[#EAE6DF] bg-white'
             }`}
           >
             <div className="min-w-0">
@@ -187,7 +206,7 @@ export function PortalLayout({
                   <BadgeCheck
                     aria-label="חשבון מאומת"
                     className={`h-4 w-4 shrink-0 ${
-                      isExecutive ? 'text-[#A855F7]' : 'text-[#6C3DFF]'
+                      isExecutive ? 'text-[#C8FF00]' : 'text-[#6C3DFF]'
                     }`}
                   />
                 )}
@@ -209,7 +228,7 @@ export function PortalLayout({
               <span
                 className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
                   isExecutive
-                    ? 'bg-[#6C3DFF]/30 text-[#EDE7FF]'
+                    ? 'bg-[#C8FF00]/20 text-[#C8FF00]'
                     : 'bg-[#EDE7FF] text-[#5B2EE6]'
                 }`}
               >
@@ -219,7 +238,7 @@ export function PortalLayout({
                 id="sidebar-logout-btn"
                 type="button"
                 onClick={handleLogout}
-                className={`inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                className={`inline-flex min-h-[36px] items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
                   isExecutive
                     ? 'text-white/80 hover:bg-red-500/20 hover:text-red-300'
                     : 'text-[#525266] hover:bg-red-50 hover:text-[#DC2626]'
@@ -241,38 +260,48 @@ export function PortalLayout({
       <aside
         className={`sticky top-0 hidden h-screen w-72 shrink-0 border-l lg:block ${
           isExecutive
-            ? 'border-white/10 bg-[#0F0F17]'
-            : 'border-[#EAE6DF] bg-white'
+            ? 'border-white/10 bg-[#13111C]'
+            : 'border-[#EAE6DF] bg-[#F8F6F3]'
         }`}
       >
-        {sidebarContent}
+        {renderSidebar('desktop')}
       </aside>
 
-      {/* Mobile Collapsible RTL Drawer */}
-      {mobileOpen && (
-        <div
-          className="fixed inset-0 z-50 flex bg-[#0F0F17]/55 backdrop-blur-xs lg:hidden"
-          onClick={() => setMobileOpen(false)}
-        >
-          <div
-            className="h-full w-72 max-w-[85vw] shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
+      {/* Mobile Collapsible RTL Drawer with AnimatePresence */}
+      <AnimatePresence>
+        {mobileOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="fixed inset-0 z-50 flex bg-[#13111C]/60 backdrop-blur-xs lg:hidden"
+            onClick={() => setMobileOpen(false)}
           >
-            {sidebarContent}
-          </div>
-        </div>
-      )}
+            <motion.div
+              initial={{ x: '100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '100%' }}
+              transition={{ type: 'spring', stiffness: 360, damping: 36 }}
+              className="h-full w-72 max-w-[85vw] shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {renderSidebar('mobile')}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 border-b border-[#EAE6DF] bg-[#F8F6F3]/95 backdrop-blur-md">
+        <header className="sticky top-0 z-30 border-b border-[#EAE6DF] bg-[#F8F6F3]/92 backdrop-blur-md">
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6 lg:px-8">
             <button
               id="portal-mobile-menu-btn"
               type="button"
               onClick={() => setMobileOpen(true)}
               aria-label="פתח תפריט צד"
-              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#EAE6DF] bg-white text-[#0F0F17] lg:hidden cursor-pointer"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#EAE6DF] bg-white text-[#0F0F17] lg:hidden cursor-pointer"
             >
               <Menu className="h-5 w-5" />
             </button>
