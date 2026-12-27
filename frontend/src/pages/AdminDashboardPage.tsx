@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Gift,
+  Home,
   PauseCircle,
   PlayCircle,
   Plus,
@@ -466,17 +467,23 @@ export function AdminDashboardPage() {
       navItems={navItems}
       activeNavId={activeTab}
       onSelectNav={(id) => setActiveTab(id as AdminSection)}
+      managementSwitch={{
+        label: 'תצוגת פורטל סטודנט',
+        description: 'מעבר לאזור הסטודנטים',
+        to: '/portal',
+        icon: <Home className="h-4 w-4" />,
+      }}
       topBarContent={
         <div className="flex items-center justify-between gap-3">
           <div>
             <h1 className="text-lg font-black text-[#0F0F17] sm:text-xl">
               קונסולת ניהול ראשית — Student Power
             </h1>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-[#525266]">
               שליטה מרכזית במוסדות, הרשאות, שוברים, קמפיינים ויומן ביקורת
             </p>
           </div>
-          <span className="hidden items-center gap-1.5 rounded-full bg-[#EDE7FF] px-3.5 py-1 text-xs font-extrabold text-[#6C3DFF] sm:inline-flex">
+          <span className="hidden items-center gap-1.5 rounded-full bg-[#EDE7FF] px-3.5 py-1 text-xs font-extrabold text-[#5B2EE6] sm:inline-flex">
             <Shield className="h-3.5 w-3.5" />
             <span>Super Admin</span>
           </span>
@@ -518,10 +525,10 @@ export function AdminDashboardPage() {
                       <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#EDE7FF] text-[#6C3DFF]">
                         {kpi.icon}
                       </div>
-                      <p className="mt-3 text-xs font-bold text-slate-500">
+                      <p className="mt-3 text-xs font-bold text-[#525266]">
                         {kpi.label}
                       </p>
-                      <p className="mt-1 text-xl font-black text-[#0F0F17]">
+                      <p className="mt-1 text-xl font-black text-[#0F0F17] tabular-nums">
                         {kpi.value}
                       </p>
                     </div>
@@ -537,7 +544,7 @@ export function AdminDashboardPage() {
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-right text-sm">
-                      <thead className="bg-[#F8F6F3] text-xs font-extrabold text-slate-500">
+                      <thead className="bg-[#F8F6F3] text-xs font-extrabold text-[#525266]">
                         <tr>
                           <th className="px-5 py-3.5">מוסד אקדמי</th>
                           <th className="px-5 py-3.5">קוד</th>
@@ -559,23 +566,23 @@ export function AdminDashboardPage() {
                                 {row.campus_name}
                               </span>
                             </td>
-                            <td dir="ltr" className="px-5 py-3.5 text-right font-mono text-xs">
+                            <td dir="ltr" className="px-5 py-3.5 text-right font-mono text-xs text-[#525266]">
                               {row.code}
                             </td>
                             <td className="px-5 py-3.5">
                               {row.is_active ? (
-                                <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-extrabold text-[#10B981]">
+                                <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-extrabold text-[#047857]">
                                   פעיל
                                 </span>
                               ) : (
-                                <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-extrabold text-[#EF4444]">
+                                <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-extrabold text-[#DC2626]">
                                   מושעה
                                 </span>
                               )}
                             </td>
-                            <td className="px-5 py-3.5 font-bold">{row.student_count}</td>
-                            <td className="px-5 py-3.5 font-bold">{row.voucher_count}</td>
-                            <td className="px-5 py-3.5 font-bold text-[#6C3DFF]">
+                            <td className="px-5 py-3.5 font-bold tabular-nums">{row.student_count}</td>
+                            <td className="px-5 py-3.5 font-bold tabular-nums">{row.voucher_count}</td>
+                            <td className="px-5 py-3.5 font-bold text-[#5B2EE6] tabular-nums">
                               {row.redeemed_count}
                             </td>
                           </tr>

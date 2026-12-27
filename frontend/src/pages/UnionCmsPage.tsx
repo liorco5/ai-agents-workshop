@@ -5,6 +5,7 @@ import {
   Calendar,
   Edit3,
   Gift,
+  Home,
   Image as ImageIcon,
   Megaphone,
   PauseCircle,
@@ -16,6 +17,7 @@ import {
   Save,
   ShoppingBag,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import { listCampaigns } from '../api/campaigns';
@@ -26,6 +28,7 @@ import {
   deleteAnnouncement,
   deleteBenefit,
   deleteEvent,
+  fetchUnionStats,
   listAnnouncements,
   listBenefits,
   listEvents,
@@ -53,6 +56,7 @@ import type {
   Benefit,
   Campaign,
   CampusEvent,
+  UnionStats,
   VoucherRedemption,
   VoucherVerifyResponse,
 } from '../types';
@@ -96,6 +100,7 @@ export function UnionCmsPage() {
   const [benefits, setBenefits] = useState<Benefit[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [redemptions, setRedemptions] = useState<VoucherRedemption[]>([]);
+  const [unionStats, setUnionStats] = useState<UnionStats | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -164,14 +169,16 @@ export function UnionCmsPage() {
       listBenefits(campusId, true),
       listCampaigns(),
       listRedemptions(),
+      fetchUnionStats(campusId),
     ])
-      .then(([ann, ev, ben, camp, red]) => {
+      .then(([ann, ev, ben, camp, red, stats]) => {
         if (!active) return;
         setAnnouncements(ann);
         setEvents(ev);
         setBenefits(ben.filter((b) => b.campus_id === campusId));
         setCampaigns(camp.items);
         setRedemptions(red);
+        setUnionStats(stats);
       })
       .catch(() => {
         if (active) toast.error('שגיאה בטעינת נתוני האגודה');
@@ -451,13 +458,19 @@ export function UnionCmsPage() {
       navItems={navItems}
       activeNavId={activeTab}
       onSelectNav={(id) => setActiveTab(id as UnionSection)}
+      managementSwitch={{
+        label: 'תצוגת פורטל סטודנט',
+        description: 'צפייה כחבר קמפוס',
+        to: '/portal',
+        icon: <Home className="h-4 w-4" />,
+      }}
       topBarContent={
         <div className="flex items-center justify-between gap-3">
           <div>
             <h1 className="text-lg font-black text-[#0F0F17] sm:text-xl">
               ניהול אגודת הסטודנטים — {student.campus}
             </h1>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-[#525266]">
               ניהול מלא ומאובטח של תוכן הקמפוס שלך בלבד
             </p>
           </div>
@@ -478,7 +491,16 @@ export function UnionCmsPage() {
             {/* OVERVIEW */}
             {activeTab === 'overview' && (
               <div className="space-y-6">
-                <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+                  <div className="sp-card p-5 text-right">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-bold text-[#525266]">סטודנטים בקמפוס</p>
+                      <Users className="h-4 w-4 text-[#6C3DFF]" />
+                    </div>
+                    <p className="mt-2 text-3xl font-black text-[#0F0F17] tabular-nums">
+                      {unionStats?.student_count ?? 0}
+                    </p>
+                  </div>
                   {[
                     {
                       label: 'הודעות בלוח האגודה',
@@ -496,8 +518,8 @@ export function UnionCmsPage() {
                       tab: 'events' as UnionSection,
                     },
                     {
-                      label: 'שוברי QR בקמפוס',
-                      val: redemptions.length,
+                      label: 'שוברי QR (מומשו / סה״כ)',
+                      val: `${unionStats?.redeemed_vouchers_count ?? redemptions.filter((r) => r.status === 'redeemed').length} / ${unionStats?.total_vouchers_count ?? redemptions.length}`,
                       tab: 'verify' as UnionSection,
                     },
                   ].map((kpi) => (
@@ -507,8 +529,8 @@ export function UnionCmsPage() {
                       onClick={() => setActiveTab(kpi.tab)}
                       className="sp-card p-5 text-right cursor-pointer"
                     >
-                      <p className="text-xs font-bold text-slate-500">{kpi.label}</p>
-                      <p className="mt-2 text-3xl font-black text-[#6C3DFF]">
+                      <p className="text-xs font-bold text-[#525266]">{kpi.label}</p>
+                      <p className="mt-2 text-2xl font-black text-[#5B2EE6] tabular-nums sm:text-3xl">
                         {kpi.val}
                       </p>
                     </button>
@@ -525,13 +547,13 @@ export function UnionCmsPage() {
                     backgroundPosition: 'center',
                   }}
                 >
-                  <p className="text-xs font-bold opacity-85">באנר הקמפוס הנוכחי</p>
+                  <p className="text-xs font-bold opacity-90">באנר הקמפוס הנוכחי</p>
                   <h2 className="mt-2 text-2xl font-black">{bannerTitle}</h2>
-                  <p className="mt-1 max-w-2xl text-sm opacity-90">{bannerSubtitle}</p>
+                  <p className="mt-1 max-w-2xl text-sm opacity-95">{bannerSubtitle}</p>
                   <button
                     type="button"
                     onClick={() => setActiveTab('banner')}
-                    className="mt-4 rounded-xl bg-white px-4 py-2 text-xs font-extrabold cursor-pointer"
+                    className="mt-4 min-h-[44px] rounded-xl bg-white px-4 py-2 text-xs font-extrabold cursor-pointer"
                     style={{ color: primaryColor }}
                   >
                     ערוך באנר קמפוס

@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { Image as ImageIcon, Loader2, Trash2, Upload } from 'lucide-react';
 import { uploadMediaImage } from '../../api/portal';
 import { useToast } from '../../context/toastStore';
@@ -14,27 +14,23 @@ const MAX_BYTES = 3 * 1024 * 1024;
 const ALLOWED_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
 export function ImageUploader({
-  label = 'תמונה (העלאת קובץ או קישור URL)',
+  label = 'תמונה (גרירה, העלאת קובץ או קישור URL)',
   value,
   onChange,
   placeholder = 'https://images.unsplash.com/...',
 }: ImageUploaderProps) {
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
   const toast = useToast();
 
-  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
+  const processFile = async (file: File) => {
     if (!ALLOWED_TYPES.has(file.type)) {
       toast.error('ניתן להעלות רק קבצי PNG, JPG או WEBP');
-      e.target.value = '';
       return;
     }
     if (file.size > MAX_BYTES) {
       toast.error('גודל התמונה חורג מהמותר (מקסימום 3MB)');
-      e.target.value = '';
       return;
     }
 
@@ -47,28 +43,40 @@ export function ImageUploader({
       toast.error(err instanceof Error ? err.message : 'שגיאה בהעלאת התמונה');
     } finally {
       setIsUploading(false);
-      e.target.value = '';
     }
   };
 
+  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (file) await processFile(file);
+  };
+
+  const handleDrop = async (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) await processFile(file);
+  };
+
   return (
-    <div className="space-y-2">
-      <label className="block text-xs font-bold text-slate-700">{label}</label>
+    <div className="space-y-2.5">
+      <label className="block text-xs font-bold text-[#0F0F17]">{label}</label>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          type="text"
-          dir="ltr"
-          value={value.startsWith('data:image/') ? '' : value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={
-            value.startsWith('data:image/')
-              ? 'תמונה הועלתה מהמכשיר (לחצו למחיקה או הזינו URL חלופי)'
-              : placeholder
-          }
-          className="sp-input min-w-0 flex-1 text-left text-xs"
-        />
-
+      {/* Drag & Drop + File Picker Zone */}
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDragging(true);
+        }}
+        onDragLeave={() => setIsDragging(false)}
+        onDrop={handleDrop}
+        className={`flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-4 py-4 text-center transition-colors ${
+          isDragging
+            ? 'border-[#6C3DFF] bg-[#EDE7FF]/60'
+            : 'border-[#EAE6DF] bg-[#F8F6F3]/80 hover:border-[#6C3DFF]/50'
+        }`}
+      >
         <input
           ref={fileRef}
           type="file"
@@ -76,46 +84,61 @@ export function ImageUploader({
           onChange={handleFileChange}
           className="hidden"
         />
-
         <button
           type="button"
           disabled={isUploading}
           onClick={() => fileRef.current?.click()}
-          className="sp-btn-secondary inline-flex shrink-0 items-center gap-1.5 px-3.5 py-2.5 text-xs cursor-pointer"
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-extrabold text-[#6C3DFF] shadow-xs border border-[#EAE6DF] transition-colors hover:bg-[#EDE7FF] cursor-pointer"
         >
           {isUploading ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#6C3DFF]" />
+            <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
-            <Upload className="h-3.5 w-3.5 text-[#6C3DFF]" />
+            <Upload className="h-4 w-4" />
           )}
-          <span>העלאת תמונה</span>
+          <span>{isUploading ? 'מעלה תמונה...' : 'גררו תמונה לכאן או לחצו לבחירה'}</span>
         </button>
+        <p className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#525266]">
+          <ImageIcon className="h-3 w-3" />
+          <span>PNG / JPG / WEBP עד 3MB</span>
+        </p>
+      </div>
 
+      {/* Direct URL Input + Clear */}
+      <div className="flex items-center gap-2">
+        <input
+          type="url"
+          dir="ltr"
+          value={value.startsWith('data:image/') ? '' : value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={
+            value.startsWith('data:image/')
+              ? 'תמונה הועלתה מהמכשיר (אפשר להדביק URL חלופי)'
+              : placeholder
+          }
+          aria-label="קישור חיצוני לתמונה"
+          className="sp-input min-w-0 flex-1 text-left text-xs"
+        />
         {value && (
           <button
             type="button"
             onClick={() => onChange('')}
+            aria-label="הסר תמונה"
             title="הסר תמונה"
-            className="rounded-xl border border-[#EAE6DF] bg-white p-2.5 text-slate-500 hover:bg-red-50 hover:text-[#EF4444] cursor-pointer"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[#EAE6DF] bg-white text-[#525266] hover:bg-red-50 hover:text-[#EF4444] cursor-pointer"
           >
-            <Trash2 className="h-3.5 w-3.5" />
+            <Trash2 className="h-4 w-4" />
           </button>
         )}
       </div>
 
-      {value ? (
+      {value && (
         <div className="overflow-hidden rounded-2xl border border-[#EAE6DF] bg-[#F8F6F3]">
           <img
             src={value}
-            alt="תצוגה מקדימה"
-            className="max-h-36 w-full object-cover"
+            alt="תצוגה מקדימה של התמונה"
+            className="max-h-40 w-full object-cover"
           />
         </div>
-      ) : (
-        <p className="inline-flex items-center gap-1 text-[11px] text-slate-400">
-          <ImageIcon className="h-3 w-3" />
-          <span>PNG / JPG / WEBP עד 3MB או קישור חיצוני</span>
-        </p>
       )}
     </div>
   );

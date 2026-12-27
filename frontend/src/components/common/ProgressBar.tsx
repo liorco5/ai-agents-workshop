@@ -20,21 +20,22 @@ export function ProgressBar({
 
   return (
     <div className="space-y-2">
-      <div className="flex items-baseline justify-between gap-2 text-sm">
-        <div className="font-semibold text-slate-900">
-          <span className="text-base font-bold">{current.toLocaleString('he-IL')}</span>{' '}
-          <span className="font-normal text-slate-500">
+      <div className="flex items-baseline justify-between gap-2 text-sm tabular-nums">
+        <div className="font-semibold text-[#0F0F17]">
+          <span className="text-base font-extrabold">{current.toLocaleString('he-IL')}</span>{' '}
+          <span className="font-normal text-[#525266]">
             מתוך {target.toLocaleString('he-IL')} סטודנטים
           </span>
         </div>
-        <span className="text-xs font-semibold text-slate-600">
+        <span className="text-xs font-bold text-[#525266]">
           {Math.round(clamped)}% מהיעד
         </span>
       </div>
 
       <div
-        className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100"
+        className="h-2.5 w-full overflow-hidden rounded-full bg-[#EDE7FF]"
         role="progressbar"
+        aria-label="התקדמות קמפיין"
         aria-valuenow={Math.round(clamped)}
         aria-valuemin={0}
         aria-valuemax={100}
@@ -45,7 +46,7 @@ export function ProgressBar({
         />
       </div>
 
-      <p className="text-xs text-slate-500">
+      <p className="text-xs text-[#525266] tabular-nums">
         {remaining > 0
           ? `נדרשים עוד ${remaining.toLocaleString('he-IL')} מתעניינים להשלמת יעד הקבוצה`
           : 'הקמפיין עבר את יעד המתעניינים הראשוני!'}

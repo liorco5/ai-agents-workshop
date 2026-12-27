@@ -48,7 +48,7 @@ class Settings(BaseSettings):
 
     # CORS origins (comma-separated string, defaulting to local Vite dev server)
     allowed_origins: str = Field(
-        default="http://localhost:5173",
+        default="http://localhost:5173,http://127.0.0.1:5173",
         validation_alias=AliasChoices("ALLOWED_ORIGINS", "CORS_ORIGINS", "allowed_origins"),
     )
 

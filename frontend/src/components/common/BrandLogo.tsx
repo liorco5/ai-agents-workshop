@@ -1,65 +1,77 @@
+import { useId } from 'react';
+
 interface BrandLogoProps {
   subtitle?: string;
   inverted?: boolean;
   size?: 'sm' | 'md' | 'lg';
+  hideSubtitleOnMobile?: boolean;
 }
 
 export function BrandLogo({
   subtitle,
   inverted = false,
   size = 'md',
+  hideSubtitleOnMobile = false,
 }: BrandLogoProps) {
+  const gradId = useId();
+
   const iconBox =
     size === 'lg'
-      ? 'h-11 w-11 rounded-2xl'
+      ? 'h-12 w-12 rounded-2xl'
       : size === 'sm'
-        ? 'h-8 w-8 rounded-xl'
+        ? 'h-9 w-9 rounded-xl'
         : 'h-10 w-10 rounded-xl';
+
+  const svgSize =
+    size === 'lg' ? 'h-8 w-8' : size === 'sm' ? 'h-6 w-6' : 'h-7 w-7';
 
   const titleSize =
     size === 'lg'
       ? 'text-xl'
       : size === 'sm'
-        ? 'text-sm'
-        : 'text-[17px]';
+        ? 'text-[15px]'
+        : 'text-[16px] sm:text-[17px]';
 
   return (
-    <span className="inline-flex items-center gap-2.5 select-none">
+    <span className="inline-flex items-center gap-2 sm:gap-2.5 select-none">
       <span
         className={`flex shrink-0 items-center justify-center shadow-sm ${iconBox}`}
         style={{
           background: inverted
-            ? 'rgba(255,255,255,0.18)'
+            ? 'rgba(255,255,255,0.16)'
             : 'linear-gradient(135deg, #6C3DFF 0%, #A855F7 100%)',
-          border: inverted ? '1px solid rgba(255,255,255,0.32)' : 'none',
+          border: inverted ? '1px solid rgba(255,255,255,0.28)' : 'none',
         }}
       >
-        {/* Stylized Purple/White S Ribbon SVG */}
+        {/* Original Student Power Geometric S / Lightning-Ribbon Emblem */}
         <svg
-          viewBox="0 0 36 36"
-          className={size === 'sm' ? 'h-5 w-5' : 'h-6 w-6'}
+          viewBox="0 0 64 64"
+          className={svgSize}
           fill="none"
           aria-hidden="true"
         >
+          <defs>
+            <linearGradient
+              id={gradId}
+              x1="18"
+              y1="14"
+              x2="46"
+              y2="50"
+              gradientUnits="userSpaceOnUse"
+            >
+              <stop offset="0%" stopColor="#FFFFFF" />
+              <stop offset="100%" stopColor="#EDE7FF" />
+            </linearGradient>
+          </defs>
           <path
-            d="M24.2 11.4C24.2 8.7 21.6 7 18.1 7C14.6 7 12 8.8 12 11.4C12 14.2 14.5 15.2 18.2 16.1C22 17 24.6 18.3 24.6 21.6C24.6 24.8 21.9 27 18 27C14.3 27 11.7 25.1 11.4 22.4"
-            stroke="#FFFFFF"
-            strokeWidth="3.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M12.2 11.6C13.8 14.1 16.3 15.1 19.2 15.8C22 16.5 23.9 17.7 24.4 20.1"
-            stroke="#EDE7FF"
-            strokeOpacity="0.7"
-            strokeWidth="1.5"
-            strokeLinecap="round"
+            d="M44.5 13H27.8C22.4 13 18 17 18 22.2C18 27.2 21.8 30.3 27.6 31.6L36.2 33.6C38.2 34.1 39.3 35.3 39.3 37C39.3 39 37.5 40.4 34.9 40.4H20.4L16.5 49.5H36C42.9 49.5 48 45.1 48 38.8C48 33.4 44.2 30 37.8 28.5L29.4 26.5C27.5 26 26.5 24.9 26.5 23.4C26.5 21.6 28.1 20.5 30.5 20.5H41L44.5 13Z"
+            fill={`url(#${gradId})`}
           />
         </svg>
       </span>
       <span className="flex flex-col leading-tight">
         <span
-          className={`font-extrabold tracking-tight ${titleSize} ${
+          className={`whitespace-nowrap font-black tracking-tight ${titleSize} ${
             inverted ? 'text-white' : 'text-[#0F0F17]'
           }`}
         >
@@ -67,8 +79,8 @@ export function BrandLogo({
         </span>
         {subtitle && (
           <span
-            className={`text-[11px] font-medium ${
-              inverted ? 'text-white/75' : 'text-slate-500'
+            className={`${hideSubtitleOnMobile ? 'hidden sm:block ' : ''}text-[11px] font-semibold ${
+              inverted ? 'text-white/80' : 'text-[#525266]'
             }`}
           >
             {subtitle}

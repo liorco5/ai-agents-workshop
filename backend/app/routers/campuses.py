@@ -45,12 +45,23 @@ def list_campuses(
     response_model=CampusResponse,
     summary="Get a single campus by ID",
 )
-def get_campus(campus_id: int, db: Session = Depends(get_db)) -> CampusResponse:
+def get_campus(
+    campus_id: int,
+    db: Session = Depends(get_db),
+    current_user: Student | None = Depends(get_optional_student),
+) -> CampusResponse:
     campus = db.get(Campus, campus_id)
     if campus is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="המוסד האקדמי המבוקש לא נמצא",
+        )
+    if not campus.is_active and (
+        current_user is None or current_user.role != UserRole.SUPER_ADMIN.value
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="המוסד האקדמי המבוקש אינו פעיל",
         )
     return CampusResponse.model_validate(campus)
 

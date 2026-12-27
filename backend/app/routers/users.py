@@ -66,16 +66,7 @@ def list_users(
         )
 
     rows = db.scalars(stmt).unique().all()
-    filtered = [
-        u
-        for u in rows
-        if not (
-            u.email.startswith("student")
-            and u.email.endswith("@mta.ac.il")
-            and u.full_name.startswith("סטודנט/ית #")
-        )
-    ]
-    return [serialize_student(u, db) for u in filtered]
+    return [serialize_student(u, db) for u in rows]
 
 
 @users_router.patch(

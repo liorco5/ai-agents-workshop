@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" fill="none">
+  <defs>
+    <linearGradient id="sp-apple-bg" x1="16" y1="12" x2="164" y2="168" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6C3DFF"/>
+      <stop offset="100%" stop-color="#A855F7"/>
+    </linearGradient>
+  </defs>
+  <rect width="180" height="180" rx="44" fill="url(#sp-apple-bg)"/>
+  <path
+    d="M119.5 39H78.2C64.4 39 53.5 49.2 53.5 62.5C53.5 75.2 63 83.2 77.6 86.6L99.5 91.7C104.6 92.9 107.4 95.9 107.4 100.4C107.4 105.5 102.9 109.1 96.4 109.1H59.6L49.2 132.2H99C116.4 132.2 129.4 121 129.4 104.9C129.4 91.4 119.8 82.7 103.5 78.8L82.1 73.7C77.3 72.6 74.8 69.8 74.8 65.8C74.8 61.3 78.8 58.5 85 58.5H110.8L119.5 39Z"
+    fill="#FFFFFF"
+  />
+</svg>

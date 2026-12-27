@@ -49,6 +49,11 @@ export function AuthPage({ initialMode }: AuthPageProps) {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<{
+    fullName?: string;
+    email?: string;
+    password?: string;
+  }>({});
 
   useEffect(() => {
     let active = true;
@@ -92,6 +97,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
 
   const switchMode = (nextMode: 'login' | 'register') => {
     setError(null);
+    setFieldErrors({});
     navigate(nextMode === 'login' ? '/login' : '/register', { replace: true });
   };
 
@@ -99,31 +105,47 @@ export function AuthPage({ initialMode }: AuthPageProps) {
     e.preventDefault();
     setError(null);
 
+    const nextFieldErrors: {
+      fullName?: string;
+      email?: string;
+      password?: string;
+    } = {};
+
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      nextFieldErrors.email = 'יש להזין כתובת אימייל תקינה';
+    }
+
     if (mode === 'register') {
       if (fullName.trim().length < 2) {
-        setError('יש להזין שם מלא תקין (לפחות 2 תווים)');
-        return;
+        nextFieldErrors.fullName = 'יש להזין שם מלא תקין (לפחות 2 תווים)';
       }
       if (password.length < 6) {
-        setError('הסיסמה חייבת להכיל לפחות 6 תווים');
-        return;
+        nextFieldErrors.password = 'הסיסמה חייבת להכיל לפחות 6 תווים';
       }
       if (campuses.length > 0 && !activeCampus) {
         setError('יש לבחור מוסד לימודים');
         return;
       }
+    } else if (!password) {
+      nextFieldErrors.password = 'יש להזין סיסמה';
+    }
+
+    setFieldErrors(nextFieldErrors);
+    if (Object.keys(nextFieldErrors).length > 0) {
+      return;
     }
 
     setIsSubmitting(true);
     try {
       if (mode === 'login') {
-        const user = await login({ email: email.trim(), password });
+        const user = await login({ email: trimmedEmail, password });
         toast.success(`ברוכים השבים, ${user.full_name}`);
         navigate(getHomeRouteForRole(user.role), { replace: true });
       } else {
         const user = await register({
           full_name: fullName.trim(),
-          email: email.trim(),
+          email: trimmedEmail,
           password,
           campus_id: activeCampus?.id,
           campus: activeCampus?.name,
@@ -147,15 +169,15 @@ export function AuthPage({ initialMode }: AuthPageProps) {
 
   return (
     <div className="grid min-h-screen bg-[#F8F6F3] lg:grid-cols-12">
-      {/* Right Side (RTL start): Production Form Panel (NO demo/quick-fill UI) */}
+      {/* Right Side (RTL start): Unified Production Form Panel */}
       <div className="flex flex-col justify-between px-5 py-8 sm:px-10 lg:col-span-6 lg:px-14 xl:px-20">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <Link to="/">
             <BrandLogo />
           </Link>
           <Link
             to="/"
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 transition-colors hover:text-[#0F0F17]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-[#525266] transition-colors hover:text-[#0F0F17]"
           >
             <ArrowRight className="h-4 w-4" />
             <span>חזרה לדף הבית</span>
@@ -163,7 +185,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
         </div>
 
         <div className="mx-auto my-8 w-full max-w-md">
-          {/* Pill Tab Switcher */}
+          {/* Unified Pill Tab Switcher (Login / Registration only) */}
           <div
             role="tablist"
             aria-label="בחירת מצב התחברות או הרשמה"
@@ -175,10 +197,10 @@ export function AuthPage({ initialMode }: AuthPageProps) {
               aria-selected={mode === 'login'}
               type="button"
               onClick={() => switchMode('login')}
-              className={`rounded-xl py-2.5 text-sm font-extrabold transition-all cursor-pointer ${
+              className={`min-h-[44px] rounded-xl py-2.5 text-sm font-extrabold transition-all cursor-pointer ${
                 mode === 'login'
-                  ? 'bg-[#EDE7FF] text-[#6C3DFF]'
-                  : 'text-slate-500 hover:text-[#0F0F17]'
+                  ? 'bg-[#EDE7FF] text-[#5B2EE6]'
+                  : 'text-[#525266] hover:text-[#0F0F17]'
               }`}
             >
               התחברות
@@ -189,10 +211,10 @@ export function AuthPage({ initialMode }: AuthPageProps) {
               aria-selected={mode === 'register'}
               type="button"
               onClick={() => switchMode('register')}
-              className={`rounded-xl py-2.5 text-sm font-extrabold transition-all cursor-pointer ${
+              className={`min-h-[44px] rounded-xl py-2.5 text-sm font-extrabold transition-all cursor-pointer ${
                 mode === 'register'
                   ? 'text-white shadow-sm'
-                  : 'text-slate-500 hover:text-[#0F0F17]'
+                  : 'text-[#525266] hover:text-[#0F0F17]'
               }`}
               style={
                 mode === 'register'
@@ -212,14 +234,14 @@ export function AuthPage({ initialMode }: AuthPageProps) {
                 ? 'ברוכים השבים ל-Student Power'
                 : 'פתיחת חשבון סטודנט בחינם'}
             </h1>
-            <p className="mt-1.5 text-sm text-slate-600">
+            <p className="mt-1.5 text-sm text-[#525266]">
               {mode === 'login'
                 ? 'הזינו את פרטי החשבון שלכם כדי להיכנס לסביבת העבודה שלכם.'
                 : 'בחרו את מוסד הלימודים שלכם ותקבלו גישה מיידית להטבות ולשוברי QR.'}
             </p>
           </div>
 
-          <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+          <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
             {mode === 'register' && (
               <>
                 <div>
@@ -235,17 +257,29 @@ export function AuthPage({ initialMode }: AuthPageProps) {
                     required
                     minLength={2}
                     maxLength={120}
+                    aria-invalid={Boolean(fieldErrors.fullName)}
+                    aria-describedby={fieldErrors.fullName ? 'auth-fullname-err' : undefined}
                     value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
+                    onChange={(e) => {
+                      setFullName(e.target.value);
+                      if (fieldErrors.fullName) {
+                        setFieldErrors((prev) => ({ ...prev, fullName: undefined }));
+                      }
+                    }}
                     placeholder="הזינו שם פרטי ומשפחה"
-                    className="sp-input"
+                    className={`sp-input ${fieldErrors.fullName ? 'border-[#EF4444]' : ''}`}
                   />
+                  {fieldErrors.fullName && (
+                    <p id="auth-fullname-err" className="mt-1 text-xs font-semibold text-[#DC2626]">
+                      {fieldErrors.fullName}
+                    </p>
+                  )}
                 </div>
 
                 {/* Visual Campus Selector */}
                 <div>
                   <span className="mb-2 flex items-center gap-1.5 text-sm font-bold text-[#0F0F17]">
-                    <Building2 className="h-4 w-4 text-slate-500" />
+                    <Building2 className="h-4 w-4 text-[#525266]" />
                     <span>בחירת מוסד לימודים</span>
                   </span>
                   {loadingCampuses ? (
@@ -266,11 +300,12 @@ export function AuthPage({ initialMode }: AuthPageProps) {
                             key={campus.id}
                             id={`campus-option-${campus.id}`}
                             type="button"
+                            aria-pressed={isSelected}
                             onClick={() => setSelectedCampusId(campus.id)}
-                            className={`flex items-center justify-between rounded-2xl border-2 px-4 py-3 text-right transition-all cursor-pointer ${
+                            className={`flex min-h-[48px] items-center justify-between rounded-2xl border-2 px-4 py-3 text-right transition-all cursor-pointer ${
                               isSelected
                                 ? 'bg-white shadow-sm'
-                                : 'border-[#EAE6DF] bg-white/70 hover:bg-white'
+                                : 'border-[#EAE6DF] bg-white/80 hover:bg-white'
                             }`}
                             style={
                               isSelected
@@ -319,16 +354,29 @@ export function AuthPage({ initialMode }: AuthPageProps) {
                 required
                 autoComplete="email"
                 dir="ltr"
+                aria-invalid={Boolean(fieldErrors.email)}
+                aria-describedby={fieldErrors.email ? 'auth-email-err' : undefined}
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (fieldErrors.email) {
+                    setFieldErrors((prev) => ({ ...prev, email: undefined }));
+                  }
+                }}
                 placeholder="name@campus.ac.il"
-                className="sp-input text-left"
+                className={`sp-input text-left ${fieldErrors.email ? 'border-[#EF4444]' : ''}`}
               />
-              {mode === 'register' && (
-                <p className="mt-1 text-xs text-slate-500">
-                  מייל אקדמי (<span dir="ltr">.ac.il</span>) מזכה אוטומטית בתג
-                  סטודנט מאומת.
+              {fieldErrors.email ? (
+                <p id="auth-email-err" className="mt-1 text-xs font-semibold text-[#DC2626]">
+                  {fieldErrors.email}
                 </p>
+              ) : (
+                mode === 'register' && (
+                  <p className="mt-1 text-xs text-[#525266]">
+                    מייל אקדמי (<span dir="ltr">.ac.il</span>) מזכה אוטומטית בתג
+                    סטודנט מאומת.
+                  </p>
+                )
               )}
             </div>
 
@@ -345,20 +393,27 @@ export function AuthPage({ initialMode }: AuthPageProps) {
                   type={showPassword ? 'text' : 'password'}
                   required
                   minLength={mode === 'register' ? 6 : 1}
+                  aria-invalid={Boolean(fieldErrors.password)}
+                  aria-describedby={fieldErrors.password ? 'auth-password-err' : undefined}
                   autoComplete={
                     mode === 'login' ? 'current-password' : 'new-password'
                   }
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (fieldErrors.password) {
+                      setFieldErrors((prev) => ({ ...prev, password: undefined }));
+                    }
+                  }}
                   placeholder={mode === 'register' ? 'לפחות 6 תווים' : '••••••••'}
-                  className="sp-input pl-11"
+                  className={`sp-input pl-12 ${fieldErrors.password ? 'border-[#EF4444]' : ''}`}
                 />
                 <button
                   id="toggle-password-visibility"
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
                   aria-label={showPassword ? 'הסתר סיסמה' : 'הצג סיסמה'}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 transition-colors hover:text-[#0F0F17] cursor-pointer"
+                  className="absolute left-1.5 top-1/2 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-xl text-[#525266] transition-colors hover:bg-[#F8F6F3] hover:text-[#0F0F17] cursor-pointer"
                 >
                   {showPassword ? (
                     <EyeOff className="h-4 w-4" />
@@ -367,12 +422,17 @@ export function AuthPage({ initialMode }: AuthPageProps) {
                   )}
                 </button>
               </div>
+              {fieldErrors.password && (
+                <p id="auth-password-err" className="mt-1 text-xs font-semibold text-[#DC2626]">
+                  {fieldErrors.password}
+                </p>
+              )}
             </div>
 
             {error && (
               <div
                 role="alert"
-                className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-[#EF4444]"
+                className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-[#DC2626]"
               >
                 {error}
               </div>
@@ -382,7 +442,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
               id="auth-submit-btn"
               type="submit"
               disabled={isSubmitting}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl px-5 py-3.5 text-sm font-extrabold text-white shadow-lg transition-all hover:brightness-105 disabled:opacity-60 cursor-pointer"
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl px-5 py-3.5 text-sm font-extrabold text-white shadow-lg transition-all hover:brightness-105 disabled:opacity-60 cursor-pointer"
               style={{
                 background: `linear-gradient(135deg, ${accentPrimary} 0%, ${accentSecondary} 100%)`,
               }}
@@ -401,7 +461,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
           </form>
         </div>
 
-        <p className="text-center text-xs text-slate-400">
+        <p className="text-center text-xs font-medium text-[#525266]">
           Student Power • מאובטח ומופרד לפי מוסד לימודים והרשאות
         </p>
       </div>

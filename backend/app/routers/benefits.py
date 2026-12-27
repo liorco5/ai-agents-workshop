@@ -8,6 +8,7 @@ from app.models.campus import Campus
 from app.models.student import Student, UserRole
 from app.routers.deps import (
     get_current_student,
+    get_optional_student,
     require_super_admin,
     require_union_or_admin,
 )
@@ -58,14 +59,36 @@ def list_benefits(
     campus_id: int | None = Query(default=None),
     include_inactive: bool = Query(default=False),
     db: Session = Depends(get_db),
+    current_user: Student | None = Depends(get_optional_student),
 ) -> list[BenefitResponse]:
     stmt = (
         select(Benefit)
         .options(joinedload(Benefit.campus))
         .order_by(Benefit.created_at.desc(), Benefit.id.desc())
     )
-    if not include_inactive:
+    can_see_all_inactive = (
+        include_inactive
+        and current_user is not None
+        and current_user.role == UserRole.SUPER_ADMIN.value
+    )
+    can_see_own_campus_inactive = (
+        include_inactive
+        and current_user is not None
+        and current_user.role == UserRole.UNION_MANAGER.value
+        and current_user.campus_id is not None
+    )
+    if can_see_all_inactive:
+        pass
+    elif can_see_own_campus_inactive:
+        stmt = stmt.where(
+            or_(
+                Benefit.is_active.is_(True),
+                Benefit.campus_id == current_user.campus_id,
+            )
+        )
+    else:
         stmt = stmt.where(Benefit.is_active.is_(True))
+
     if campus_id is not None:
         stmt = stmt.where(
             or_(Benefit.campus_id.is_(None), Benefit.campus_id == campus_id)

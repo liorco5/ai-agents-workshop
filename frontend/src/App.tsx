@@ -31,11 +31,11 @@ export function App() {
             <Route path="/login" element={<AuthPage initialMode="login" />} />
             <Route path="/register" element={<AuthPage initialMode="register" />} />
 
-            {/* 2. Student Portal — Role: student ONLY */}
+            {/* 2. Authenticated Campus Portal (students never see management links; managers see discreet account-bound link) */}
             <Route
               path="/portal"
               element={
-                <RoleGuard allowedRole="student">
+                <RoleGuard allowedRoles={['student', 'union_manager', 'super_admin']}>
                   <StudentPortalPage />
                 </RoleGuard>
               }
@@ -43,17 +43,17 @@ export function App() {
             <Route
               path="/portal/:section"
               element={
-                <RoleGuard allowedRole="student">
+                <RoleGuard allowedRoles={['student', 'union_manager', 'super_admin']}>
                   <StudentPortalPage />
                 </RoleGuard>
               }
             />
 
-            {/* 3. Union Manager CMS — Role: union_manager ONLY */}
+            {/* 3. Union Manager Workspace — strictly union_manager */}
             <Route
               path="/union"
               element={
-                <RoleGuard allowedRole="union_manager">
+                <RoleGuard allowedRoles={['union_manager']}>
                   <UnionCmsPage />
                 </RoleGuard>
               }
@@ -61,17 +61,17 @@ export function App() {
             <Route
               path="/union/:section"
               element={
-                <RoleGuard allowedRole="union_manager">
+                <RoleGuard allowedRoles={['union_manager']}>
                   <UnionCmsPage />
                 </RoleGuard>
               }
             />
 
-            {/* 4. Super Admin Console — Role: super_admin ONLY */}
+            {/* 4. Super Admin Console — strictly super_admin */}
             <Route
               path="/admin"
               element={
-                <RoleGuard allowedRole="super_admin">
+                <RoleGuard allowedRoles={['super_admin']}>
                   <AdminDashboardPage />
                 </RoleGuard>
               }
@@ -79,7 +79,7 @@ export function App() {
             <Route
               path="/admin/:section"
               element={
-                <RoleGuard allowedRole="super_admin">
+                <RoleGuard allowedRoles={['super_admin']}>
                   <AdminDashboardPage />
                 </RoleGuard>
               }

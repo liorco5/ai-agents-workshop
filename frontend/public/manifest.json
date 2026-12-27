@@ -1,0 +1,25 @@
+{
+  "name": "Student Power — כוח הקנייה של הסטודנטים",
+  "short_name": "Student Power",
+  "description": "פלטפורמת ההטבות, שוברי ה-QR והרכישות הקבוצתיות של קהילת הסטודנטים בישראל.",
+  "lang": "he",
+  "dir": "rtl",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F8F6F3",
+  "theme_color": "#6C3DFF",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/apple-touch-icon.svg",
+      "sizes": "180x180",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

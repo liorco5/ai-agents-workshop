@@ -489,3 +489,151 @@ def test_legacy_schema_upgrade_is_idempotent(tmp_path: Path):
         code = conn.execute(text("SELECT code FROM campuses WHERE id = 1")).scalar()
         assert code == "mta"
     eng.dispose()
+
+
+def test_live_stats_endpoints_and_inactive_benefit_visibility(client: TestClient):
+    campuses = client.get("/api/v1/campuses").json()
+    mta = next(c for c in campuses if c["code"] == "mta")
+    tau = next(c for c in campuses if c["code"] == "tau")
+
+    # Initial public stats reflect exact live DB counts (0 fake students, 0 fake vouchers)
+    initial_public = client.get("/api/v1/public/stats")
+    assert initial_public.status_code == 200
+    pub0 = initial_public.json()
+    assert pub0["active_campuses"] == 3
+    assert pub0["registered_students"] == 0
+    assert pub0["total_vouchers_claimed"] == 0
+    assert pub0["active_benefits"] >= 4
+    assert pub0["active_campaigns"] >= 3
+
+    admin = _login_admin(client)
+    student = _register_student(
+        client, full_name="מאיה בר", email="maya@mta.ac.il", campus_id=mta["id"]
+    )
+    union_user = _register_student(
+        client, full_name="גיל אגודה", email="gil@mta.ac.il", campus_id=mta["id"]
+    )
+    assert (
+        client.patch(
+            f"/api/v1/users/{union_user['student']['id']}/role",
+            headers=_auth(admin["access_token"]),
+            json={"role": "union_manager", "campus_id": mta["id"]},
+        ).status_code
+        == 200
+    )
+    union_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "gil@mta.ac.il", "password": "StrongPass123"},
+    ).json()
+
+    # Claim one benefit and verify redemption
+    benefits = client.get("/api/v1/benefits", params={"campus_id": mta["id"]}).json()
+    voucher = client.post(
+        f"/api/v1/benefits/{benefits[0]['id']}/claim",
+        headers=_auth(student["access_token"]),
+    ).json()
+
+    # Public stats now reflect exactly 1 student (not counting admin/union) & 1 claimed voucher
+    pub1 = client.get("/api/v1/public/stats").json()
+    assert pub1["registered_students"] == 1
+    assert pub1["total_vouchers_claimed"] == 1
+
+    # Union stats: student blocked (403), cross-campus blocked (403), own campus allowed (200)
+    assert (
+        client.get("/api/v1/union/stats", headers=_auth(student["access_token"])).status_code
+        == 403
+    )
+    assert (
+        client.get(
+            "/api/v1/union/stats",
+            params={"campus_id": tau["id"]},
+            headers=_auth(union_login["access_token"]),
+        ).status_code
+        == 403
+    )
+    own_union_stats = client.get(
+        "/api/v1/union/stats",
+        params={"campus_id": mta["id"]},
+        headers=_auth(union_login["access_token"]),
+    )
+    assert own_union_stats.status_code == 200
+    ustats = own_union_stats.json()
+    assert ustats["campus_id"] == mta["id"]
+    assert ustats["student_count"] == 1
+    assert ustats["active_vouchers_count"] == 1
+    assert ustats["redeemed_vouchers_count"] == 0
+
+    # Redeem voucher -> union stats & admin stats reflect redemption live
+    redeem_resp = client.post(
+        "/api/v1/redemptions/verify",
+        headers=_auth(union_login["access_token"]),
+        json={"order_code": voucher["order_code"], "mark_redeemed": True},
+    )
+    assert redeem_resp.status_code == 200
+    assert redeem_resp.json()["valid"] is True
+
+    ustats_after = client.get(
+        "/api/v1/union/stats", headers=_auth(union_login["access_token"])
+    ).json()
+    assert ustats_after["active_vouchers_count"] == 0
+    assert ustats_after["redeemed_vouchers_count"] == 1
+
+    # Admin stats: student (403), union_manager (403), super_admin (200)
+    assert (
+        client.get("/api/v1/admin/stats", headers=_auth(student["access_token"])).status_code
+        == 403
+    )
+    assert (
+        client.get(
+            "/api/v1/admin/stats", headers=_auth(union_login["access_token"])
+        ).status_code
+        == 403
+    )
+    admin_stats = client.get(
+        "/api/v1/admin/stats", headers=_auth(admin["access_token"])
+    )
+    assert admin_stats.status_code == 200
+    astats = admin_stats.json()
+    assert astats["total_redemptions"] == 1
+    assert astats["redeemed_vouchers"] == 1
+    assert astats["active_campuses"] == 3
+
+    # Inactive benefit cannot be seen by unauthenticated or regular student even with include_inactive=true
+    paused_benefit = client.post(
+        "/api/v1/benefits",
+        headers=_auth(admin["access_token"]),
+        json={
+            "title": "הטבה מושהית לבדיקה",
+            "merchant_name": "עסק בדיקה",
+            "category": "כללי",
+            "discount_label": "10%",
+            "price": 10,
+            "original_price": 12,
+            "campus_id": mta["id"],
+            "is_active": False,
+        },
+    ).json()
+    public_ids = {
+        b["id"]
+        for b in client.get("/api/v1/benefits", params={"include_inactive": "true"}).json()
+    }
+    student_ids = {
+        b["id"]
+        for b in client.get(
+            "/api/v1/benefits",
+            params={"include_inactive": "true"},
+            headers=_auth(student["access_token"]),
+        ).json()
+    }
+    admin_ids = {
+        b["id"]
+        for b in client.get(
+            "/api/v1/benefits",
+            params={"include_inactive": "true"},
+            headers=_auth(admin["access_token"]),
+        ).json()
+    }
+    assert paused_benefit["id"] not in public_ids
+    assert paused_benefit["id"] not in student_ids
+    assert paused_benefit["id"] in admin_ids
+

@@ -1,10 +1,13 @@
+const ENV_API_URL = (import.meta.env.VITE_API_URL || '').trim();
 const API_ROOT = (
-  import.meta.env.VITE_API_URL || 'http://localhost:8000'
+  ENV_API_URL || (import.meta.env.DEV ? '' : 'http://localhost:8000')
 ).replace(/\/+$/, '');
 
-const API_BASE_URL = API_ROOT.endsWith('/api/v1')
-  ? API_ROOT
-  : `${API_ROOT}/api/v1`;
+export const API_BASE_URL = API_ROOT
+  ? API_ROOT.endsWith('/api/v1')
+    ? API_ROOT
+    : `${API_ROOT}/api/v1`
+  : '/api/v1';
 
 export const AUTH_TOKEN_KEY = 'student_power_access_token';
 

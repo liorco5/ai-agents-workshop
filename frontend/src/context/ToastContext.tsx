@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 import { ToastContext, type ToastMessage, type ToastTone } from './toastStore';
 
@@ -27,14 +27,19 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const error = useCallback((msg: string) => notify(msg, 'error'), [notify]);
   const info = useCallback((msg: string) => notify(msg, 'info'), [notify]);
 
+  const value = useMemo(
+    () => ({ notify, success, error, info }),
+    [notify, success, error, info],
+  );
+
   return (
-    <ToastContext.Provider value={{ notify, success, error, info }}>
+    <ToastContext.Provider value={value}>
       {children}
 
-      {/* Global Fixed Hebrew RTL Toast Stack */}
+      {/* Global Fixed Hebrew RTL Toast Stack (top-positioned so mobile bottom CTAs are never occluded) */}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed bottom-5 left-5 z-[100] flex w-full max-w-sm flex-col gap-2.5 px-4 sm:px-0"
+        className="pointer-events-none fixed inset-x-3 top-4 z-[100] flex max-w-sm flex-col gap-2.5 sm:inset-x-auto sm:left-5 sm:top-5 sm:w-full"
       >
         {toasts.map((item) => {
           const styleMap: Record<ToastTone, string> = {
@@ -44,9 +49,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             info: 'border-[#DDD6FE] bg-white text-[#0F0F17]',
           };
           const iconMap: Record<ToastTone, ReactNode> = {
-            success: <CheckCircle2 className="h-5 w-5 shrink-0 text-[#10B981]" />,
-            error: <AlertCircle className="h-5 w-5 shrink-0 text-[#EF4444]" />,
-            warning: <AlertCircle className="h-5 w-5 shrink-0 text-[#F59E0B]" />,
+            success: <CheckCircle2 className="h-5 w-5 shrink-0 text-[#059669]" />,
+            error: <AlertCircle className="h-5 w-5 shrink-0 text-[#DC2626]" />,
+            warning: <AlertCircle className="h-5 w-5 shrink-0 text-[#D97706]" />,
             info: <Info className="h-5 w-5 shrink-0 text-[#6C3DFF]" />,
           };
 
@@ -54,7 +59,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <div
               key={item.id}
               role="status"
-              className={`pointer-events-auto flex items-start gap-3 rounded-2xl border px-4 py-3.5 shadow-xl ${styleMap[item.tone]}`}
+              className={`pointer-events-auto flex items-center gap-3 rounded-2xl border px-4 py-3 shadow-xl ${styleMap[item.tone]}`}
             >
               {iconMap[item.tone]}
               <p className="flex-1 text-sm font-bold leading-snug">
@@ -64,7 +69,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 type="button"
                 onClick={() => dismiss(item.id)}
                 aria-label="סגור התראה"
-                className="rounded-lg p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#525266] hover:bg-[#F8F6F3] hover:text-[#0F0F17] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>

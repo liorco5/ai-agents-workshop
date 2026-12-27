@@ -20,6 +20,7 @@ from app.routers import (
     demands,
     events,
     media,
+    stats,
     users,
 )
 
@@ -50,7 +51,7 @@ def create_app() -> FastAPI:
         version=settings.app_version,
         description=(
             "Student Power Production API — Multi-tenant Hebrew RTL student platform "
-            "with strict 3-role RBAC, Digital QR Vouchers, Media Upload, and Audit Logs."
+            "with strict 3-role RBAC, Digital QR Vouchers, Media Upload, Live Stats, and Audit Logs."
         ),
         lifespan=lifespan,
     )
@@ -66,6 +67,9 @@ def create_app() -> FastAPI:
     api_prefix = "/api/v1"
     application.include_router(auth.router, prefix=api_prefix)
     application.include_router(media.router, prefix=api_prefix)
+    application.include_router(stats.public_stats_router, prefix=api_prefix)
+    application.include_router(stats.union_stats_router, prefix=api_prefix)
+    application.include_router(stats.admin_stats_router, prefix=api_prefix)
     application.include_router(campuses.router, prefix=api_prefix)
     application.include_router(announcements.router, prefix=api_prefix)
     application.include_router(events.router, prefix=api_prefix)

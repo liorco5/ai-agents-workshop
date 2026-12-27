@@ -201,3 +201,24 @@ export interface AuditLogPage {
   page: number;
   page_size: number;
 }
+
+export interface PublicStats {
+  active_campuses: number;
+  active_campaigns: number;
+  active_benefits: number;
+  registered_students: number;
+  total_demand_requests: number;
+  total_vouchers_claimed: number;
+}
+
+export interface UnionStats {
+  campus_id: number;
+  campus_name: string;
+  student_count: number;
+  announcements_count: number;
+  events_count: number;
+  local_benefits_count: number;
+  active_vouchers_count: number;
+  redeemed_vouchers_count: number;
+  total_vouchers_count: number;
+}

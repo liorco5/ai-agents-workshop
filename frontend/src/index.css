@@ -7,7 +7,11 @@
   --color-sp-lavender: #ede7ff;
   --color-sp-cream: #f8f6f3;
   --color-sp-ink: #0f0f17;
+  --color-sp-muted: #525266;
   --color-sp-border: #eae6df;
+  --color-sp-success: #10b981;
+  --color-sp-warning: #f59e0b;
+  --color-sp-danger: #ef4444;
 }
 
 @layer base {
@@ -30,6 +34,11 @@
   textarea {
     font-family: inherit;
   }
+
+  :focus-visible {
+    outline: 2.5px solid #6c3dff;
+    outline-offset: 2px;
+  }
 }
 
 @layer components {
@@ -48,10 +57,11 @@
 
   .sp-input {
     width: 100%;
+    min-height: 44px;
     border-radius: 0.9rem;
     border: 1.5px solid #eae6df;
     background-color: #ffffff;
-    padding: 0.72rem 1rem;
+    padding: 0.65rem 1rem;
     font-size: 0.95rem;
     color: #0f0f17;
     transition: border-color 150ms ease, box-shadow 150ms ease;
@@ -60,14 +70,15 @@
   .sp-input:focus {
     outline: none;
     border-color: #6c3dff;
-    box-shadow: 0 0 0 3.5px rgba(108, 61, 255, 0.14);
+    box-shadow: 0 0 0 3.5px rgba(108, 61, 255, 0.16);
   }
 
   .sp-input::placeholder {
-    color: #9ca3af;
+    color: #717186;
   }
 
   .sp-btn-primary {
+    min-height: 44px;
     background: linear-gradient(135deg, #6c3dff 0%, #a855f7 100%);
     color: #ffffff;
     border-radius: 0.95rem;
@@ -76,17 +87,18 @@
     transition: transform 150ms ease, box-shadow 150ms ease, filter 150ms ease;
   }
 
-  .sp-btn-primary:hover {
-    filter: brightness(1.05);
+  .sp-btn-primary:hover:not(:disabled) {
+    filter: brightness(1.06);
     transform: translateY(-1px);
     box-shadow: 0 12px 24px -8px rgba(108, 61, 255, 0.62);
   }
 
-  .sp-btn-primary:active {
+  .sp-btn-primary:active:not(:disabled) {
     transform: translateY(0);
   }
 
   .sp-btn-secondary {
+    min-height: 44px;
     background-color: #ffffff;
     color: #0f0f17;
     border: 1.5px solid #eae6df;
@@ -95,7 +107,7 @@
     transition: background-color 150ms ease, border-color 150ms ease;
   }
 
-  .sp-btn-secondary:hover {
+  .sp-btn-secondary:hover:not(:disabled) {
     background-color: #f8f6f3;
     border-color: #d6d0c6;
   }

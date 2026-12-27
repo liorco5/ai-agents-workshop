@@ -7,20 +7,15 @@ import type {
   CampaignStatus,
   Campus,
   CampusEvent,
+  PublicStats,
   Student,
+  UnionStats,
   UserRole,
   VoucherRedemption,
   VoucherStatus,
   VoucherVerifyResponse,
 } from '../types';
-import { apiRequest, getStoredToken } from './client';
-
-const API_ROOT = (
-  import.meta.env.VITE_API_URL || 'http://localhost:8000'
-).replace(/\/+$/, '');
-const API_BASE_URL = API_ROOT.endsWith('/api/v1')
-  ? API_ROOT
-  : `${API_ROOT}/api/v1`;
+import { API_BASE_URL, apiRequest, getStoredToken } from './client';
 
 // --- Media Upload ---
 export async function uploadMediaImage(file: File): Promise<string> {
@@ -341,8 +336,17 @@ export function deleteUser(userId: number): Promise<void> {
   return apiRequest<void>(`/users/${userId}`, { method: 'DELETE' });
 }
 
+export function fetchPublicStats(): Promise<PublicStats> {
+  return apiRequest<PublicStats>('/public/stats');
+}
+
+export function fetchUnionStats(campusId?: number): Promise<UnionStats> {
+  const qs = campusId ? `?campus_id=${campusId}` : '';
+  return apiRequest<UnionStats>(`/union/stats${qs}`);
+}
+
 export function fetchAdminOverview(): Promise<AdminOverview> {
-  return apiRequest<AdminOverview>('/admin/overview');
+  return apiRequest<AdminOverview>('/admin/stats');
 }
 
 export function fetchAuditLogs(params?: {
