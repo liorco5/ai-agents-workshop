@@ -1,17 +1,33 @@
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+import re
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.models.student import UserRole
 from app.schemas.campus import CampusResponse
 
 
+def _validate_strong_password(value: str) -> str:
+    if len(value) < 8:
+        raise ValueError("הסיסמה חייבת להכיל לפחות 8 תווים")
+    if not re.search(r"[A-Za-zא-ת]", value) or not re.search(r"\d", value):
+        raise ValueError("הסיסמה חייבת להכיל לפחות אות אחת וספרה אחת")
+    return value
+
+
 class StudentRegister(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
     full_name: str = Field(..., min_length=2, max_length=120)
     email: EmailStr
-    password: str = Field(..., min_length=6, max_length=128)
+    password: str = Field(..., min_length=8, max_length=128)
     campus: str | None = Field(default=None, min_length=2, max_length=150)
     campus_id: int | None = None
     accepted_terms: bool = False
+
+    @field_validator("password")
+    @classmethod
+    def _check_password(cls, value: str) -> str:
+        return _validate_strong_password(value)
 
 
 class StudentLogin(BaseModel):
@@ -20,12 +36,23 @@ class StudentLogin(BaseModel):
 
 
 class ProfileUpdate(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
     full_name: str = Field(..., min_length=2, max_length=120)
 
 
 class PasswordChangeRequest(BaseModel):
     current_password: str = Field(..., min_length=1, max_length=128)
-    new_password: str = Field(..., min_length=6, max_length=128)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def _check_new_password(cls, value: str) -> str:
+        return _validate_strong_password(value)
+
+
+class SelfDeleteAccountRequest(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=128)
 
 
 class PasswordResetResponse(BaseModel):

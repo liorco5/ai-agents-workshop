@@ -1,10 +1,15 @@
 import secrets
 import string
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
-from app.core.security import create_access_token, hash_password, verify_password
+from app.core.security import (
+    DUMMY_PASSWORD_HASH,
+    create_access_token,
+    hash_password,
+    verify_password,
+)
 from app.models.campus import Campus
 from app.models.student import Student, UserRole
 from app.schemas.auth import (
@@ -113,6 +118,7 @@ def register_student(db: Session, payload: StudentRegister) -> AuthTokenResponse
         role=UserRole.STUDENT.value,
         is_verified=_is_academic_email(normalized_email),
         is_active=True,
+        token_version=1,
     )
     db.add(student)
     db.commit()
@@ -120,6 +126,7 @@ def register_student(db: Session, payload: StudentRegister) -> AuthTokenResponse
 
     token = create_access_token(
         subject=student.id,
+        token_version=student.token_version,
         extra_claims={"email": student.email, "role": student.role},
     )
     return AuthTokenResponse(
@@ -129,7 +136,7 @@ def register_student(db: Session, payload: StudentRegister) -> AuthTokenResponse
 
 
 def authenticate_student(db: Session, payload: StudentLogin) -> AuthTokenResponse:
-    """Authenticate an active user by email and password."""
+    """Authenticate an active user with constant-time bcrypt verification to prevent enumeration."""
     normalized_email = payload.email.strip().lower()
     student = db.scalar(
         select(Student)
@@ -137,7 +144,13 @@ def authenticate_student(db: Session, payload: StudentLogin) -> AuthTokenRespons
         .where(Student.email == normalized_email)
     )
 
-    if student is None or not verify_password(payload.password, student.password_hash):
+    # Always run bcrypt even when email doesn't exist to equalize response timing.
+    password_ok = verify_password(
+        payload.password,
+        student.password_hash if student is not None else DUMMY_PASSWORD_HASH,
+    )
+
+    if student is None or not password_ok:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="אימייל או סיסמה שגויים",
@@ -161,12 +174,21 @@ def authenticate_student(db: Session, payload: StudentLogin) -> AuthTokenRespons
 
     token = create_access_token(
         subject=student.id,
+        token_version=student.token_version,
         extra_claims={"email": student.email, "role": student.role},
     )
     return AuthTokenResponse(
         access_token=token,
         student=serialize_student(student, db),
     )
+
+
+def logout_student(db: Session, student: Student) -> LogoutResponse:
+    """Revoke all active JWTs immediately by incrementing token_version."""
+    student.token_version = int(student.token_version or 1) + 1
+    db.add(student)
+    db.commit()
+    return LogoutResponse(message="התנתקת בהצלחה")
 
 
 def update_own_profile(
@@ -187,7 +209,7 @@ def change_own_password(
     student: Student,
     payload: PasswordChangeRequest,
 ) -> LogoutResponse:
-    """Verify current password and update the authenticated user's password."""
+    """Verify current password, update hash, and revoke all existing JWTs via token_version++."""
     if not verify_password(payload.current_password, student.password_hash):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -200,6 +222,7 @@ def change_own_password(
         )
 
     student.password_hash = hash_password(payload.new_password)
+    student.token_version = int(student.token_version or 1) + 1
     db.add(student)
     record_audit(
         db,
@@ -207,10 +230,10 @@ def change_own_password(
         action="user.password_change",
         entity_type="user",
         entity_id=student.id,
-        details={"email": student.email},
+        details={"email": student.email, "tokens_revoked": True},
     )
     db.commit()
-    return LogoutResponse(message="הסיסמה עודכנה בהצלחה")
+    return LogoutResponse(message="הסיסמה עודכנה בהצלחה. יש להתחבר מחדש עם הסיסמה החדשה.")
 
 
 def admin_reset_user_password(
@@ -219,8 +242,7 @@ def admin_reset_user_password(
     admin: Student,
     target_user: Student,
 ) -> PasswordResetResponse:
-    """Generate a one-time temporary password for a locked-out user and record an AuditLog entry."""
-    # Ensure at least one upper, lower, digit, and symbol for strong temporary password
+    """Generate a one-time temporary password, revoke old tokens, and log to AuditLog (without logging the password)."""
     parts = [
         secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ"),
         secrets.choice("abcdefghjkmnpqrstuvwxyz"),
@@ -232,6 +254,7 @@ def admin_reset_user_password(
     temp_password = "".join(parts)
 
     target_user.password_hash = hash_password(temp_password)
+    target_user.token_version = int(target_user.token_version or 1) + 1
     db.add(target_user)
     record_audit(
         db,
@@ -239,7 +262,7 @@ def admin_reset_user_password(
         action="user.password_reset",
         entity_type="user",
         entity_id=target_user.id,
-        details={"target_email": target_user.email},
+        details={"target_email": target_user.email, "tokens_revoked": True},
     )
     db.commit()
 
@@ -249,6 +272,51 @@ def admin_reset_user_password(
         temporary_password=temp_password,
         message="נוצרה סיסמה זמנית חד-פעמית בהצלחה. מומלץ שהמשתמש יחליף אותה מיד לאחר ההתחברות.",
     )
+
+
+def delete_own_account(
+    db: Session,
+    *,
+    student: Student,
+    current_password: str,
+) -> LogoutResponse:
+    """Israeli Privacy Law (Amendment 13): permanently delete the user's account after verifying password."""
+    if not verify_password(current_password, student.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="הסיסמה הנוכחית שגויה",
+        )
+
+    if student.role == UserRole.SUPER_ADMIN.value:
+        active_admins = int(
+            db.scalar(
+                select(func.count(Student.id)).where(
+                    Student.role == UserRole.SUPER_ADMIN.value,
+                    Student.is_active.is_(True),
+                )
+            )
+            or 0
+        )
+        if active_admins <= 1:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="לא ניתן למחוק את מנהל המערכת הפעיל היחיד במערכת",
+            )
+
+    user_id = student.id
+    user_role = student.role
+    record_audit(
+        db,
+        actor=None,
+        actor_email_override=f"deleted-user-{user_id}@privacy.local",
+        action="user.self_delete",
+        entity_type="user",
+        entity_id=user_id,
+        details={"role": user_role, "reason": "israeli_privacy_self_deletion"},
+    )
+    db.delete(student)
+    db.commit()
+    return LogoutResponse(message="החשבון וכל הפרטים האישיים נמחקו בהצלחה")
 
 
 def get_student_by_id(db: Session, student_id: int) -> Student | None:

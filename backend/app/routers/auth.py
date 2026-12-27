@@ -62,12 +62,13 @@ def login(
 @router.post(
     "/logout",
     response_model=LogoutResponse,
-    summary="Log out current session",
+    summary="Log out current session and immediately revoke active JWTs",
 )
 def logout(
-    _current_student: Student = Depends(get_current_student),
+    db: Session = Depends(get_db),
+    current_student: Student = Depends(get_current_student),
 ) -> LogoutResponse:
-    return LogoutResponse(message="התנתקת בהצלחה")
+    return auth_service.logout_student(db, current_student)
 
 
 @router.get(

@@ -61,3 +61,12 @@ export function changeOwnPassword(
     body: JSON.stringify({ current_password, new_password }),
   });
 }
+
+export function deleteOwnAccount(
+  current_password: string,
+): Promise<{ message: string }> {
+  return apiRequest<{ message: string }>('/users/me', {
+    method: 'DELETE',
+    body: JSON.stringify({ current_password }),
+  });
+}

@@ -56,6 +56,8 @@ export function VoucherStatusBadge({ status }: { status: VoucherStatus }) {
   );
 }
 
+import { useFocusTrap } from '../../hooks/useFocusTrap';
+
 export function DigitalVoucherModal({
   voucher,
   primaryColor = '#6C3DFF',
@@ -64,6 +66,7 @@ export function DigitalVoucherModal({
 }: DigitalVoucherModalProps) {
   const [copied, setCopied] = useState(false);
   const toast = useToast();
+  const dialogRef = useFocusTrap<HTMLDivElement>(true, onClose);
 
   const handleCopyCode = async () => {
     try {
@@ -83,13 +86,15 @@ export function DigitalVoucherModal({
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="voucher-modal-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#13111C]/70 p-4 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="voucher-modal-title"
+        tabIndex={-1}
         className="relative max-h-[92vh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-3xl border border-[#EAE6DF] bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >

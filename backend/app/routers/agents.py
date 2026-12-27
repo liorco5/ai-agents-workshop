@@ -3,6 +3,7 @@ import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -17,6 +18,7 @@ from app.agents.llm import (
     get_llm_provider,
 )
 from app.core.database import get_db
+from app.core.rate_limit import rate_limit
 from app.models import (
     AgentProposal,
     AgentProposalStatus,
@@ -218,17 +220,26 @@ def get_agents_roster(
     )
 
 
+_agent_run_limit = rate_limit(
+    "admin_agent_runs",
+    max_requests=6,
+    window_seconds=60,
+    detail="בוצעו יותר מדי הרצות של צוות הסוכנים בדקה האחרונה. אנא המתינו דקה ונסו שוב.",
+)
+
+
 @router.post(
     "/runs",
     response_model=AgentRunResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(_agent_run_limit)],
 )
 async def trigger_agent_run(
     payload: CreateAgentRunRequest,
     db: Session = Depends(get_db),
     admin: Student = Depends(require_super_admin),
 ) -> AgentRunResponse:
-    """Launch a new Chief Orchestrator mission (super_admin only)."""
+    """Launch a new Chief Orchestrator mission (super_admin only, rate limited)."""
     llm = get_llm_provider()
     if not llm.is_configured():
         raise HTTPException(
@@ -374,8 +385,15 @@ def _execute_approved_proposal(
         if flat_landing:
             pages_dict["landing"] = _deep_merge(pages_dict["landing"], flat_landing)
 
-        validated_theme = SiteThemeConfig.model_validate(theme_dict)
-        validated_pages = SitePagesConfig.model_validate(pages_dict)
+        try:
+            validated_theme = SiteThemeConfig.model_validate(theme_dict)
+            validated_pages = SitePagesConfig.model_validate(pages_dict)
+        except ValidationError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="הצעת עדכון ה-CMS מכילה ערכי צבע או קישורים שאינם בטוחים",
+            ) from exc
+
         now = datetime.now(timezone.utc)
         theme_str = json.dumps(validated_theme.model_dump(), ensure_ascii=False)
         pages_str = json.dumps(validated_pages.model_dump(), ensure_ascii=False)

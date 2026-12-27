@@ -12,6 +12,8 @@ import {
   Flame,
   Gift,
   Megaphone,
+  Pause,
+  Play,
   Plus,
   Sparkles,
   Store,
@@ -23,6 +25,7 @@ import { fetchPublicStats, listBenefits } from '../api/portal';
 import { BrandLogo } from '../components/common/BrandLogo';
 import { ProgressBar } from '../components/common/ProgressBar';
 import { StatusBadge } from '../components/common/StatusBadge';
+import { useAccessibility } from '../context/accessibilityStore';
 import { useAuth } from '../context/authContextStore';
 import { useSiteConfig } from '../context/siteConfigStore';
 import type {
@@ -61,12 +64,14 @@ export function LandingPageView({
 }: LandingPageViewProps) {
   const isMobilePreview = isPreview && previewViewport === 'mobile';
   const { isAuthenticated, student } = useAuth();
+  const { prefs } = useAccessibility();
   const { theme, pages } = config;
   const landing = pages.landing;
 
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [activeStepIdx, setActiveStepIdx] = useState(0);
   const [expandedHubIdx, setExpandedHubIdx] = useState<number | null>(0);
+  const [marqueePaused, setMarqueePaused] = useState(false);
 
   const heroRef = useRef<HTMLElement | null>(null);
   const { scrollYProgress } = useScroll({
@@ -149,7 +154,7 @@ export function LandingPageView({
               <div className="relative h-full w-full">
                 <img
                   src={heroImage}
-                  alt=""
+                  alt={landing.hero_image_alt || 'סטודנטים בקמפוס המכללה האקדמית תל אביב-יפו'}
                   className="h-full w-full object-cover"
                 />
                 <div
@@ -382,19 +387,29 @@ export function LandingPageView({
     );
   };
 
-  const renderMarqueeBand = () => (
-    <div
-      key="marquee"
-      aria-label="דגשים מהקמפוס"
-      className="relative z-20 -my-3 w-full overflow-x-clip py-6"
-    >
+  const renderMarqueeBand = () => {
+    const isEffectivelyPaused = marqueePaused || prefs.reducedMotion;
+    return (
       <div
-        className="-mr-[7%] w-[114%] -rotate-[1.5deg] overflow-hidden py-4 shadow-md"
-        style={{ backgroundColor: primaryColor }}
+        key="marquee"
+        aria-label="דגשים מהקמפוס"
+        className="relative z-20 -my-3 w-full overflow-x-clip py-6"
       >
-        <div className="sp-marquee-track flex items-center gap-8 text-sm font-black tracking-wide text-white sm:text-base">
-          {[...marqueeItems, ...marqueeItems, ...marqueeItems, ...marqueeItems].map(
-            (phrase, idx) => (
+        <div
+          className="-mr-[7%] w-[114%] -rotate-[1.5deg] overflow-hidden py-4 shadow-md"
+          style={{ backgroundColor: primaryColor }}
+        >
+          <div
+            className={`sp-marquee-track flex items-center gap-8 text-sm font-black tracking-wide text-white sm:text-base ${
+              isEffectivelyPaused ? 'sp-marquee-paused' : ''
+            }`}
+          >
+            {[
+              ...marqueeItems,
+              ...marqueeItems,
+              ...marqueeItems,
+              ...marqueeItems,
+            ].map((phrase, idx) => (
               <span
                 key={`${phrase}-${idx}`}
                 className="inline-flex shrink-0 items-center gap-8"
@@ -406,12 +421,35 @@ export function LandingPageView({
                   style={{ backgroundColor: accentColor }}
                 />
               </span>
-            ),
-          )}
+            ))}
+          </div>
         </div>
+        {!isPreview && (
+          <div className="mx-auto mt-2 flex max-w-7xl justify-end px-4 sm:px-6 lg:px-8">
+            <button
+              id="marquee-motion-toggle"
+              type="button"
+              aria-pressed={isEffectivelyPaused}
+              onClick={() => setMarqueePaused((p) => !p)}
+              className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full border border-[#DCD6CC] bg-white px-3 py-1 text-xs font-extrabold text-[#0F0F17] shadow-xs transition-colors hover:border-[#0F0F17]"
+            >
+              {isEffectivelyPaused ? (
+                <>
+                  <Play aria-hidden="true" className="h-3.5 w-3.5" />
+                  <span>הפעל תנועה</span>
+                </>
+              ) : (
+                <>
+                  <Pause aria-hidden="true" className="h-3.5 w-3.5" />
+                  <span>עצור תנועה</span>
+                </>
+              )}
+            </button>
+          </div>
+        )}
       </div>
-    </div>
-  );
+    );
+  };
 
   const renderHowItWorksBand = () => (
     <section
@@ -483,19 +521,19 @@ export function LandingPageView({
               return (
                 <motion.article
                   key={`${step.title}-${idx}`}
-                  initial={isPreview ? false : { opacity: 0, y: 20 }}
-                  whileInView={{ opacity: 1, y: 0 }}
+                  initial={isPreview ? false : { y: 14 }}
+                  whileInView={{ y: 0 }}
                   viewport={{ once: true, amount: 0.35 }}
                   onViewportEnter={() => setActiveStepIdx(idx)}
                   onMouseEnter={() => setActiveStepIdx(idx)}
-                  transition={{ duration: 0.45, delay: idx * 0.05 }}
+                  transition={{ duration: 0.35, delay: idx * 0.04 }}
                   className="py-10 first:pt-8 last:pb-8 sm:py-14"
                 >
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-baseline sm:gap-8">
                     <span
                       className="font-mono text-3xl font-black tabular-nums transition-colors sm:text-4xl"
                       style={{
-                        color: isCurrent ? primaryColor : 'rgba(15,15,23,0.22)',
+                        color: isCurrent ? primaryColor : 'rgba(15,15,23,0.62)',
                       }}
                     >
                       {num}
@@ -628,10 +666,10 @@ export function LandingPageView({
                   {liveCampaigns.map((camp, idx) => (
                     <motion.article
                       key={camp.id}
-                      initial={isPreview ? false : { opacity: 0, y: 16 }}
-                      whileInView={{ opacity: 1, y: 0 }}
+                      initial={isPreview ? false : { y: 12 }}
+                      whileInView={{ y: 0 }}
                       viewport={{ once: true, amount: 0.2 }}
-                      transition={{ delay: idx * 0.06, duration: 0.4 }}
+                      transition={{ delay: idx * 0.04, duration: 0.35 }}
                       className="group grid items-center gap-6 py-7 transition-colors hover:bg-white/[0.03] lg:grid-cols-12 lg:px-4"
                     >
                       <div className="space-y-2 lg:col-span-5">
@@ -642,7 +680,7 @@ export function LandingPageView({
                           >
                             {String(idx + 1).padStart(2, '0')}
                           </span>
-                          <span className="text-xs font-bold text-white/70">
+                          <span className="text-xs font-bold text-white/75">
                             {camp.category}
                           </span>
                           <StatusBadge status={camp.status} />
@@ -650,7 +688,7 @@ export function LandingPageView({
                         <h3 className="text-xl font-black leading-snug text-white">
                           {camp.title}
                         </h3>
-                        <p className="text-xs font-bold text-white/70 tabular-nums">
+                        <p className="text-xs font-bold text-white/75 tabular-nums">
                           תקציב יעד: עד ₪{camp.target_budget.toLocaleString('he-IL')}{' '}
                           • {camp.location}
                         </p>
@@ -679,7 +717,7 @@ export function LandingPageView({
                           className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-white/20 px-5 py-2.5 text-xs font-extrabold text-white transition-colors hover:border-transparent hover:bg-[var(--sp-accent)] hover:text-[#0F0F17] lg:w-auto"
                         >
                           <span>+1 הבע עניין בפורטל</span>
-                          <ArrowLeft className="h-3.5 w-3.5" />
+                          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                         </Link>
                       </div>
                     </motion.article>
@@ -691,18 +729,18 @@ export function LandingPageView({
             {/* Active Campus Benefits — Sleek Horizontal Editorial Rows (ZERO card grid) */}
             {liveBenefits.length > 0 && (
               <div>
-                <p className="mb-4 inline-flex items-center gap-2 text-xs font-extrabold tracking-widest uppercase text-white/80">
-                  <Gift className="h-4 w-4" style={{ color: accentColor }} />
+                <p className="mb-4 inline-flex items-center gap-2 text-xs font-extrabold tracking-widest uppercase text-white/85">
+                  <Gift className="h-4 w-4" style={{ color: accentColor }} aria-hidden="true" />
                   <span>הטבות זמינות בפורטל הסטודנט</span>
                 </p>
                 <div className="divide-y divide-white/14 border-y border-white/14">
                   {liveBenefits.map((ben, idx) => (
                     <motion.article
                       key={ben.id}
-                      initial={isPreview ? false : { opacity: 0, y: 16 }}
-                      whileInView={{ opacity: 1, y: 0 }}
+                      initial={isPreview ? false : { y: 12 }}
+                      whileInView={{ y: 0 }}
                       viewport={{ once: true, amount: 0.2 }}
-                      transition={{ delay: idx * 0.06, duration: 0.4 }}
+                      transition={{ delay: idx * 0.04, duration: 0.35 }}
                       className="grid items-center gap-4 py-6 transition-colors hover:bg-white/[0.03] sm:grid-cols-12 sm:px-4"
                     >
                       <div className="flex items-center gap-4 sm:col-span-7">
@@ -820,7 +858,7 @@ export function LandingPageView({
                   <div className="flex flex-wrap items-baseline gap-4 sm:gap-7">
                     <span
                       className="font-mono text-3xl font-black tabular-nums sm:text-5xl"
-                      style={{ color: isOpen ? primaryColor : 'rgba(15,15,23,0.35)' }}
+                      style={{ color: isOpen ? primaryColor : 'rgba(15,15,23,0.68)' }}
                     >
                       {num}
                     </span>
@@ -1010,18 +1048,18 @@ export function LandingPageView({
   return (
     <div
       style={scopedThemeStyle}
-      className="min-h-screen w-full text-[#0F0F17]"
+      className="min-h-screen w-full overflow-x-clip text-[#0F0F17]"
     >
       {/* Translucent Editorial Sticky Navbar */}
       <header
         className="sticky top-0 z-40 border-b border-[#DCD6CC]/80 backdrop-blur-md"
         style={{ backgroundColor: `${canvasColor}EB` }}
       >
-        <div className="mx-auto flex min-h-[72px] max-w-7xl items-center justify-between gap-3 px-4 py-2 sm:px-6 lg:px-8">
+        <div className="mx-auto flex min-h-[72px] max-w-7xl items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-6 lg:px-8">
           <Link
             to={isPreview ? '#' : '/'}
             onClick={isPreview ? (e) => e.preventDefault() : undefined}
-            className="min-w-0 shrink-0"
+            className="min-w-0 shrink"
           >
             <BrandLogo size="sm" subtitle="האקדמית ת״א-יפו" />
           </Link>
@@ -1055,15 +1093,15 @@ export function LandingPageView({
             </nav>
           )}
 
-          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             {isAuthenticated && !isPreview ? (
               <Link
                 id="landing-dashboard-btn"
                 to={dashboardHref}
-                className="sp-btn-primary inline-flex items-center gap-1.5 px-4 py-2.5 text-xs sm:px-5 sm:text-sm"
+                className="sp-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs sm:px-5 sm:text-sm"
               >
                 <span>{dashboardLabel}</span>
-                <ArrowLeft className="h-4 w-4" />
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               </Link>
             ) : (
               <>
@@ -1071,7 +1109,7 @@ export function LandingPageView({
                   id="landing-login-btn"
                   to={isPreview ? '#' : '/login'}
                   onClick={isPreview ? (e) => e.preventDefault() : undefined}
-                  className="inline-flex min-h-[44px] items-center rounded-full px-3 text-xs font-extrabold text-[#0F0F17] transition-colors hover:text-[var(--sp-primary)] sm:px-4 sm:text-sm"
+                  className="inline-flex min-h-[44px] items-center rounded-full px-2.5 text-xs font-extrabold text-[#0F0F17] transition-colors hover:text-[var(--sp-primary)] sm:px-4 sm:text-sm"
                 >
                   כניסה
                 </Link>
@@ -1079,10 +1117,10 @@ export function LandingPageView({
                   id="landing-register-btn"
                   to={isPreview ? '#' : '/register'}
                   onClick={isPreview ? (e) => e.preventDefault() : undefined}
-                  className="sp-btn-dark inline-flex items-center gap-1.5 px-4 py-2.5 text-xs sm:px-5 sm:text-sm"
+                  className="sp-btn-dark inline-flex items-center gap-1 px-3 py-2.5 text-xs sm:gap-1.5 sm:px-5 sm:text-sm"
                 >
                   <span>הצטרפות</span>
-                  <ArrowLeft className="h-4 w-4" />
+                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                 </Link>
               </>
             )}
@@ -1090,7 +1128,11 @@ export function LandingPageView({
         </div>
       </header>
 
-      <main className="w-full">
+      <main
+        id={isPreview ? undefined : 'main-content'}
+        tabIndex={isPreview ? undefined : -1}
+        className="w-full outline-none"
+      >
         {theme.section_order
           .filter((key) => isSectionVisible(key))
           .map((key) => sectionRenderers[key]())}
@@ -1104,6 +1146,13 @@ export function LandingPageView({
         <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-5 px-4 sm:flex-row sm:items-center sm:px-6 lg:px-8">
           <BrandLogo size="sm" subtitle={landing.footer_tagline} />
           <div className="flex flex-wrap items-center gap-4 text-sm font-bold text-[#4B4B5E]">
+            <Link
+              to={isPreview ? '#' : '/accessibility'}
+              onClick={isPreview ? (e) => e.preventDefault() : undefined}
+              className="inline-flex min-h-[44px] items-center px-1 hover:text-[var(--sp-primary)]"
+            >
+              הצהרת נגישות
+            </Link>
             <Link
               to={isPreview ? '#' : '/terms'}
               onClick={isPreview ? (e) => e.preventDefault() : undefined}

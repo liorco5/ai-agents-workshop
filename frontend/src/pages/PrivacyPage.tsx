@@ -24,10 +24,14 @@ export function PrivacyPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-4xl px-4 py-12 sm:px-6 sm:py-16">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto max-w-4xl px-4 py-12 outline-none sm:px-6 sm:py-16"
+      >
         <div className="space-y-4 pb-10">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--sp-dark)] px-3.5 py-1 text-xs font-extrabold text-[var(--sp-accent)]">
-            <Lock className="h-3.5 w-3.5" />
+            <Lock aria-hidden="true" className="h-3.5 w-3.5" />
             <span>{legal.privacy_updated_label}</span>
           </span>
           <h1 className="sp-display-section text-[#0F0F17]">
@@ -67,12 +71,20 @@ export function PrivacyPage() {
         </div>
 
         <div className="mt-10 flex flex-wrap items-center justify-between gap-4">
-          <Link
-            to="/terms"
-            className="inline-flex min-h-[44px] items-center text-sm font-extrabold text-[var(--sp-primary)] hover:underline"
-          >
-            מעבר לתקנון ותנאי השימוש
-          </Link>
+          <div className="flex flex-wrap items-center gap-5">
+            <Link
+              to="/terms"
+              className="inline-flex min-h-[44px] items-center text-sm font-extrabold text-[var(--sp-primary)] hover:underline"
+            >
+              מעבר לתקנון ותנאי השימוש
+            </Link>
+            <Link
+              to="/accessibility"
+              className="inline-flex min-h-[44px] items-center text-sm font-extrabold text-[var(--sp-primary)] hover:underline"
+            >
+              הצהרת נגישות
+            </Link>
+          </div>
           <Link
             to="/register"
             className="sp-btn-dark inline-flex items-center px-6 py-3 text-sm"

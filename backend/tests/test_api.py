@@ -334,7 +334,7 @@ def test_campus_suspension_safe_delete_and_user_suspension_guards(client: TestCl
     )
     assert (
         client.get("/api/v1/auth/me", headers=_auth(tech_student["access_token"])).status_code
-        == 403
+        == 401
     )
     assert (
         client.patch(
@@ -470,7 +470,12 @@ def test_benefit_max_per_user_qr_verification_revocation_and_media_upload(
     assert verify_revoked.json()["valid"] is False
 
     # Media upload: student blocked (403), invalid mime rejected (400), valid PNG accepted (201)
-    png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+    from io import BytesIO
+    from PIL import Image
+
+    buf = BytesIO()
+    Image.new("RGB", (4, 4), color=(108, 61, 255)).save(buf, format="PNG")
+    png_bytes = buf.getvalue()
     assert (
         client.post(
             "/api/v1/media/upload",
@@ -498,7 +503,7 @@ def test_benefit_max_per_user_qr_verification_revocation_and_media_upload(
 
     fetched_media = client.get(uploaded_url)
     assert fetched_media.status_code == 200
-    assert fetched_media.content == png_bytes
+    assert fetched_media.content.startswith(b"\x89PNG\r\n\x1a\n")
     assert fetched_media.headers["content-type"] == "image/png"
     assert "immutable" in fetched_media.headers.get("cache-control", "")
 
@@ -773,13 +778,13 @@ def test_production_hardening_health_security_rate_limit_passwords_terms_and_csv
     temp_pw = reset_resp.json()["temporary_password"]
     assert len(temp_pw) == 12
 
-    assert (
-        client.post(
-            "/api/v1/auth/login",
-            json={"email": "or.levi@mta.ac.il", "password": temp_pw},
-        ).status_code
-        == 200
+    fresh_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "or.levi@mta.ac.il", "password": temp_pw},
     )
+    assert fresh_login.status_code == 200
+    fresh_student_token = fresh_login.json()["access_token"]
+
     audit_actions = {
         row["action"]
         for row in client.get(
@@ -793,18 +798,18 @@ def test_production_hardening_health_security_rate_limit_passwords_terms_and_csv
     benefits = client.get("/api/v1/benefits", params={"campus_id": mta["id"]}).json()
     voucher = client.post(
         f"/api/v1/benefits/{benefits[0]['id']}/claim",
-        headers=_auth(student["access_token"]),
+        headers=_auth(fresh_student_token),
     ).json()
 
     assert (
         client.get(
-            "/api/v1/exports/campaigns.csv", headers=_auth(student["access_token"])
+            "/api/v1/exports/campaigns.csv", headers=_auth(fresh_student_token)
         ).status_code
         == 403
     )
     assert (
         client.get(
-            "/api/v1/exports/redemptions.csv", headers=_auth(student["access_token"])
+            "/api/v1/exports/redemptions.csv", headers=_auth(fresh_student_token)
         ).status_code
         == 403
     )

@@ -16,18 +16,23 @@ def _resolve_student_from_token(token: str, db: Session) -> Student | None:
     try:
         payload = decode_access_token(token)
         sub = payload.get("sub")
-        if sub is None:
+        tv = payload.get("tv")
+        if sub is None or tv is None:
             return None
         student_id = int(sub)
+        token_version = int(tv)
     except (jwt.PyJWTError, ValueError, TypeError):
         return None
 
-    return (
+    user = (
         db.query(Student)
         .options(joinedload(Student.campus_obj))
         .filter(Student.id == student_id)
         .first()
     )
+    if user is None or int(getattr(user, "token_version", 1)) != token_version:
+        return None
+    return user
 
 
 def _enforce_active_account(user: Student) -> None:

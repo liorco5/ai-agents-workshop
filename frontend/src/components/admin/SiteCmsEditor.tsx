@@ -200,24 +200,36 @@ export function SiteCmsEditor({ campaigns, benefits }: SiteCmsEditorProps) {
     }));
   };
 
+  const updateAccessibility = (
+    patch: Partial<SiteConfigPayload['pages']['accessibility']>,
+  ) => {
+    setDraft((prev) => ({
+      ...prev,
+      pages: {
+        ...prev.pages,
+        accessibility: { ...prev.pages.accessibility, ...patch },
+      },
+    }));
+  };
+
   const subTabs: Array<{ id: CmsSubTab; label: string; icon: React.ReactNode }> =
     [
-      { id: 'theme', label: 'עיצוב וצבעים', icon: <Palette className="h-4 w-4" /> },
-      { id: 'landing', label: 'עמוד הבית', icon: <Home className="h-4 w-4" /> },
+      { id: 'theme', label: 'עיצוב וצבעים', icon: <Palette className="h-4 w-4" aria-hidden="true" /> },
+      { id: 'landing', label: 'עמוד הבית', icon: <Home className="h-4 w-4" aria-hidden="true" /> },
       {
         id: 'auth',
         label: 'התחברות והרשמה',
-        icon: <LogIn className="h-4 w-4" />,
+        icon: <LogIn className="h-4 w-4" aria-hidden="true" />,
       },
       {
         id: 'portal',
         label: 'פורטל סטודנטים',
-        icon: <Layout className="h-4 w-4" />,
+        icon: <Layout className="h-4 w-4" aria-hidden="true" />,
       },
       {
         id: 'legal',
-        label: 'תקנון ופרטיות',
-        icon: <FileText className="h-4 w-4" />,
+        label: 'תקנון, פרטיות ונגישות',
+        icon: <FileText className="h-4 w-4" aria-hidden="true" />,
       },
     ];
 
@@ -625,6 +637,19 @@ export function SiteCmsEditor({ campaigns, benefits }: SiteCmsEditorProps) {
                     value={draft.pages.landing.hero_image_url}
                     onChange={(url) => updateLanding({ hero_image_url: url })}
                   />
+                  <div>
+                    <label className="mb-1 block text-xs font-extrabold text-[#525266]">
+                      טקסט חלופי לתמונת Hero (נגישות — alt)
+                    </label>
+                    <input
+                      value={draft.pages.landing.hero_image_alt}
+                      onChange={(e) =>
+                        updateLanding({ hero_image_alt: e.target.value })
+                      }
+                      placeholder="תיאור התמונה לקוראי מסך"
+                      className="sp-input text-xs"
+                    />
+                  </div>
                 </div>
               </section>
 
@@ -1151,6 +1176,19 @@ export function SiteCmsEditor({ campaigns, benefits }: SiteCmsEditorProps) {
                   value={draft.pages.auth.showcase_image_url}
                   onChange={(url) => updateAuth({ showcase_image_url: url })}
                 />
+                <div>
+                  <label className="mb-1 block text-xs font-extrabold text-[#525266]">
+                    טקסט חלופי לתמונת פאנל הצד (נגישות — alt)
+                  </label>
+                  <input
+                    value={draft.pages.auth.showcase_image_alt}
+                    onChange={(e) =>
+                      updateAuth({ showcase_image_alt: e.target.value })
+                    }
+                    placeholder="תיאור התמונה לקוראי מסך"
+                    className="sp-input text-xs"
+                  />
+                </div>
               </div>
             </section>
           )}
@@ -1242,9 +1280,84 @@ export function SiteCmsEditor({ campaigns, benefits }: SiteCmsEditorProps) {
             </section>
           )}
 
-          {/* 5. LEGAL PAGES (/terms & /privacy) */}
+          {/* 5. LEGAL & ACCESSIBILITY PAGES (/terms, /privacy, /accessibility) */}
           {subTab === 'legal' && (
             <div className="space-y-6">
+              <section className="sp-card space-y-4 p-5">
+                <h3 className="text-base font-black text-[#0F0F17]">
+                  הצהרת נגישות ורכז נגישות (`/accessibility`) — ת״י 5568 AA
+                </h3>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-extrabold text-[#525266]">
+                      שם רכז/ת הנגישות
+                    </label>
+                    <input
+                      id="cms-a11y-coordinator-name"
+                      value={draft.pages.accessibility.coordinator_name}
+                      onChange={(e) =>
+                        updateAccessibility({ coordinator_name: e.target.value })
+                      }
+                      className="sp-input text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-extrabold text-[#525266]">
+                      תאריך עדכון הצהרת הנגישות
+                    </label>
+                    <input
+                      value={draft.pages.accessibility.last_updated}
+                      onChange={(e) =>
+                        updateAccessibility({ last_updated: e.target.value })
+                      }
+                      className="sp-input text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-extrabold text-[#525266]">
+                      דוא״ל רכז/ת נגישות
+                    </label>
+                    <input
+                      dir="ltr"
+                      type="email"
+                      value={draft.pages.accessibility.coordinator_email}
+                      onChange={(e) =>
+                        updateAccessibility({ coordinator_email: e.target.value })
+                      }
+                      className="sp-input text-left text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-extrabold text-[#525266]">
+                      טלפון רכז/ת נגישות
+                    </label>
+                    <input
+                      dir="ltr"
+                      value={draft.pages.accessibility.coordinator_phone}
+                      onChange={(e) =>
+                        updateAccessibility({ coordinator_phone: e.target.value })
+                      }
+                      className="sp-input text-left text-xs"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-extrabold text-[#525266]">
+                    הערות והבהרות נוספות להצהרת הנגישות
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={draft.pages.accessibility.statement_notes}
+                    onChange={(e) =>
+                      updateAccessibility({ statement_notes: e.target.value })
+                    }
+                    className="sp-input text-xs"
+                  />
+                </div>
+              </section>
+
               <section className="sp-card space-y-4 p-5">
                 <div className="flex items-center justify-between">
                   <h3 className="text-base font-black text-[#0F0F17]">
@@ -1262,7 +1375,7 @@ export function SiteCmsEditor({ campaigns, benefits }: SiteCmsEditorProps) {
                     }
                     className="inline-flex min-h-[38px] cursor-pointer items-center gap-1 rounded-full bg-[#EDE7FF] px-3 py-1.5 text-xs font-extrabold text-[#5B2EE6]"
                   >
-                    <Plus className="h-3.5 w-3.5" />
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>הוסף סעיף</span>
                   </button>
                 </div>
@@ -1317,7 +1430,7 @@ export function SiteCmsEditor({ campaigns, benefits }: SiteCmsEditorProps) {
                           }
                           className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-red-200 bg-red-50 text-[#DC2626]"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
                       </div>
                       <input
@@ -1373,7 +1486,7 @@ export function SiteCmsEditor({ campaigns, benefits }: SiteCmsEditorProps) {
                     }
                     className="inline-flex min-h-[38px] cursor-pointer items-center gap-1 rounded-full bg-[#EDE7FF] px-3 py-1.5 text-xs font-extrabold text-[#5B2EE6]"
                   >
-                    <Plus className="h-3.5 w-3.5" />
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>הוסף סעיף</span>
                   </button>
                 </div>
@@ -1426,7 +1539,7 @@ export function SiteCmsEditor({ campaigns, benefits }: SiteCmsEditorProps) {
                           }
                           className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-red-200 bg-red-50 text-[#DC2626]"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
                       </div>
                       <input

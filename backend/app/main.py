@@ -4,6 +4,7 @@ import logging
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -30,6 +31,7 @@ from app.routers import (
 )
 
 logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("student_power.api")
 
 
 @asynccontextmanager
@@ -51,32 +53,65 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 def create_app() -> FastAPI:
     settings = get_settings()
 
+    # Disable Swagger/ReDoc/OpenAPI endpoints in production (ENV=production or RENDER=true)
+    docs_url = None if settings.is_production else "/docs"
+    redoc_url = None if settings.is_production else "/redoc"
+    openapi_url = None if settings.is_production else "/openapi.json"
+
     application = FastAPI(
         title=settings.app_name,
         version=settings.app_version,
         description=(
             "Student Power Production API — Multi-tenant Hebrew RTL student platform "
-            "with strict 3-role RBAC, Digital QR Vouchers, Persistent Media, CSV Exports, and Audit Logs."
+            "with strict 3-role RBAC, Digital QR Vouchers, Persistent Media, CSV Exports, "
+            "Multi-Agent Command Center, and Audit Logs."
         ),
+        docs_url=docs_url,
+        redoc_url=redoc_url,
+        openapi_url=openapi_url,
         lifespan=lifespan,
     )
+
+    @application.exception_handler(Exception)
+    async def unhandled_exception_handler(_request: Request, exc: Exception) -> JSONResponse:
+        # Log server-side cleanly; never leak raw Python stack traces or DB internals to clients.
+        logger.exception("Unhandled server exception: %s", type(exc).__name__)
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={"detail": "אירעה שגיאה פנימית בשרת. אנא נסו שוב מאוחר יותר."},
+        )
 
     @application.middleware("http")
     async def security_headers_middleware(request: Request, call_next) -> Response:
         response = await call_next(request)
+        response.headers.setdefault(
+            "Strict-Transport-Security",
+            "max-age=31536000; includeSubDomains",
+        )
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault(
             "Referrer-Policy", "strict-origin-when-cross-origin"
         )
+        response.headers.setdefault(
+            "Permissions-Policy",
+            "camera=(self), microphone=(), geolocation=(), payment=()",
+        )
+        # Preserve stricter sandbox CSP on /media/{id} and Swagger docs in dev
+        if "Content-Security-Policy" not in response.headers and not request.url.path.startswith(
+            ("/docs", "/redoc", "/openapi.json")
+        ):
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'none'; frame-ancestors 'none'"
+            )
         return response
 
     application.add_middleware(
         CORSMiddleware,
         allow_origins=settings.allowed_origin_list,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "Accept"],
     )
 
     api_prefix = "/api/v1"
@@ -108,7 +143,11 @@ def create_app() -> FastAPI:
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Database connectivity check failed",
             ) from exc
-        return {"status": "ok", "service": settings.app_name, "version": settings.app_version}
+        return {
+            "status": "ok",
+            "service": settings.app_name,
+            "version": settings.app_version,
+        }
 
     @application.get("/health", tags=["System"])
     def health_check(db: Session = Depends(get_db)) -> dict[str, str]:

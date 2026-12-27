@@ -1,5 +1,6 @@
 from datetime import datetime
 from typing import Literal
+from urllib.parse import urlparse
 from pydantic import BaseModel, Field, field_validator
 
 HEX_COLOR_PATTERN = r"^#[0-9A-Fa-f]{6}$"
@@ -11,6 +12,24 @@ VALID_SECTION_KEYS = (
     "campus_hub",
     "faq",
 )
+
+
+def validate_safe_url(value: str) -> str:
+    """Allow only empty strings, relative /api/v1/media/... paths, or http(s) URLs. Block javascript:, data:, vbscript:."""
+    cleaned = (value or "").strip()
+    if not cleaned:
+        return ""
+    lower = cleaned.lower()
+    if lower.startswith(("javascript:", "data:", "vbscript:", "file:")):
+        raise ValueError("כתובת קישור או תמונה אינה בטוחה (פרוטוקול אסור)")
+    if cleaned.startswith("/api/v1/media/"):
+        return cleaned
+    parsed = urlparse(cleaned)
+    if parsed.scheme in ("http", "https") and parsed.netloc:
+        return cleaned
+    raise ValueError(
+        "יש להזין כתובת תקינה המתחילה ב-https://, http:// או נתיב מדיה פנימי (/api/v1/media/...)"
+    )
 
 
 class HowItWorksStepConfig(BaseModel):
@@ -91,6 +110,15 @@ class LandingPageConfig(BaseModel):
     primary_cta_label: str = Field(default="הצטרפו חינם עכשיו", max_length=80)
     secondary_cta_label: str = Field(default="מה קורה בקמפוס", max_length=80)
     hero_image_url: str = Field(default="", max_length=1200)
+    hero_image_alt: str = Field(
+        default="סטודנטים בקמפוס המכללה האקדמית תל אביב-יפו",
+        max_length=200,
+    )
+
+    @field_validator("hero_image_url")
+    @classmethod
+    def _check_hero_url(cls, value: str) -> str:
+        return validate_safe_url(value)
     marquee_items: list[str] = Field(
         default_factory=lambda: [
             "המכללה האקדמית תל אביב-יפו",
@@ -278,6 +306,15 @@ class AuthPageConfig(BaseModel):
         max_length=400,
     )
     showcase_image_url: str = Field(default="", max_length=1200)
+    showcase_image_alt: str = Field(
+        default="סטודנטים בקהילת המכללה האקדמית תל אביב-יפו",
+        max_length=200,
+    )
+
+    @field_validator("showcase_image_url")
+    @classmethod
+    def _check_showcase_url(cls, value: str) -> str:
+        return validate_safe_url(value)
 
 
 class PortalPageConfig(BaseModel):
@@ -435,11 +472,40 @@ class LegalPagesConfig(BaseModel):
     )
 
 
+class AccessibilityPageConfig(BaseModel):
+    coordinator_name: str = Field(
+        default="רכז/ת הנגישות — Student Power",
+        max_length=140,
+    )
+    coordinator_email: str = Field(
+        default="accessibility@studentpower.co.il",
+        max_length=180,
+    )
+    coordinator_phone: str = Field(
+        default="03-680-3300",
+        max_length=40,
+    )
+    last_updated: str = Field(
+        default="דצמבר 2026",
+        max_length=80,
+    )
+    statement_notes: str = Field(
+        default=(
+            "אנו ממשיכים לפעול לשיפור מתמיד של נגישות האתר והשירותים הדיגיטליים "
+            "עבור כלל הסטודנטים והסטודנטיות במכללה האקדמית תל אביב-יפו."
+        ),
+        max_length=1200,
+    )
+
+
 class SitePagesConfig(BaseModel):
     landing: LandingPageConfig = Field(default_factory=LandingPageConfig)
     auth: AuthPageConfig = Field(default_factory=AuthPageConfig)
     portal: PortalPageConfig = Field(default_factory=PortalPageConfig)
     legal: LegalPagesConfig = Field(default_factory=LegalPagesConfig)
+    accessibility: AccessibilityPageConfig = Field(
+        default_factory=AccessibilityPageConfig
+    )
 
 
 class SiteConfigPayload(BaseModel):

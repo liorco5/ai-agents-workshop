@@ -6,6 +6,9 @@ import jwt
 
 from app.core.config import get_settings
 
+# Precomputed bcrypt hash used when a login email does not exist so response timing stays uniform.
+DUMMY_PASSWORD_HASH = bcrypt.hashpw(b"dummy-timing-equalizer-pass-01", bcrypt.gensalt()).decode("utf-8")
+
 
 def hash_password(password: str) -> str:
     """Hash a plain-text password using bcrypt."""
@@ -28,10 +31,11 @@ def verify_password(plain_password: str, password_hash: str) -> bool:
 
 def create_access_token(
     subject: str | int,
+    token_version: int = 1,
     expires_delta: timedelta | None = None,
     extra_claims: dict[str, Any] | None = None,
 ) -> str:
-    """Create a signed JWT access token."""
+    """Create a signed JWT access token embedding token_version (tv) for immediate revocation."""
     settings = get_settings()
     now = datetime.now(timezone.utc)
     expire = now + (
@@ -39,6 +43,7 @@ def create_access_token(
     )
     payload: dict[str, Any] = {
         "sub": str(subject),
+        "tv": int(token_version),
         "iat": now,
         "exp": expire,
     }

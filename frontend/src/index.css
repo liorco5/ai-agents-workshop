@@ -48,8 +48,8 @@
   }
 
   :focus-visible {
-    outline: 2.5px solid var(--sp-primary);
-    outline-offset: 2px;
+    outline: 3px solid var(--sp-primary);
+    outline-offset: 3px;
   }
 }
 
@@ -199,14 +199,70 @@
   animation: sp-marquee-rtl 30s linear infinite;
 }
 
-.sp-marquee-track:hover {
-  animation-play-state: paused;
+.sp-marquee-track:hover,
+.sp-marquee-paused {
+  animation-play-state: paused !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .sp-marquee-track {
     animation: none;
   }
+}
+
+/* SI 5568 / WCAG 2.1 AA Accessibility Utilities & User Preferences */
+.sp-skip-link {
+  position: fixed;
+  top: -120px;
+  right: 16px;
+  z-index: 200;
+  border-radius: 9999px;
+  background-color: #13111c;
+  color: #c8ff00;
+  padding: 0.75rem 1.25rem;
+  font-size: 0.9rem;
+  font-weight: 900;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  transition: top 120ms ease;
+}
+
+.sp-skip-link:focus {
+  top: 16px;
+  outline: 3px solid #c8ff00;
+  outline-offset: 3px;
+}
+
+html.a11y-reduced-motion *,
+html.a11y-reduced-motion *::before,
+html.a11y-reduced-motion *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+html.a11y-high-contrast {
+  --sp-canvas: #ffffff;
+  --sp-dark: #000000;
+  --sp-primary: #3b00db;
+  --sp-accent: #ffea00;
+}
+
+html.a11y-high-contrast body {
+  background-color: #ffffff !important;
+  color: #000000 !important;
+}
+
+html.a11y-high-contrast .sp-card,
+html.a11y-high-contrast .sp-input {
+  border-color: #000000 !important;
+  border-width: 2px !important;
+}
+
+html.a11y-highlight-links a {
+  text-decoration: underline !important;
+  text-underline-offset: 3px !important;
+  text-decoration-thickness: 2px !important;
 }
 
 /* Ticket perforation notches for Digital Voucher Pass Modal */

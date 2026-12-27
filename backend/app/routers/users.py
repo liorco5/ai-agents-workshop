@@ -14,22 +14,60 @@ from app.models import (
     VoucherRedemption,
     VoucherStatus,
 )
-from app.routers.deps import require_super_admin
+from app.routers.deps import get_current_student, require_super_admin
 from app.schemas.auth import (
     AdminOverviewResponse,
     AuditLogPageResponse,
     AuditLogResponse,
     CampusStatsItem,
+    LogoutResponse,
     PasswordResetResponse,
+    ProfileUpdate,
+    SelfDeleteAccountRequest,
     StudentResponse,
     UserRoleUpdate,
     UserStatusUpdate,
 )
 from app.services.audit_service import record_audit
-from app.services.auth_service import admin_reset_user_password, serialize_student
+from app.services.auth_service import (
+    admin_reset_user_password,
+    delete_own_account,
+    serialize_student,
+    update_own_profile,
+)
 
 users_router = APIRouter(prefix="/users", tags=["Users"])
 admin_router = APIRouter(prefix="/admin", tags=["Admin"])
+
+
+@users_router.patch(
+    "/me",
+    response_model=StudentResponse,
+    summary="Update own profile display name (mass-assignment protected)",
+)
+def patch_own_user_profile(
+    payload: ProfileUpdate,
+    db: Session = Depends(get_db),
+    current_user: Student = Depends(get_current_student),
+) -> StudentResponse:
+    return update_own_profile(db, current_user, payload)
+
+
+@users_router.delete(
+    "/me",
+    response_model=LogoutResponse,
+    summary="Right to Account Deletion (Israeli Privacy Law) — permanently delete own account with password verification",
+)
+def delete_own_user_account(
+    payload: SelfDeleteAccountRequest,
+    db: Session = Depends(get_db),
+    current_user: Student = Depends(get_current_student),
+) -> LogoutResponse:
+    return delete_own_account(
+        db,
+        student=current_user,
+        current_password=payload.current_password,
+    )
 
 
 @users_router.get(
@@ -73,7 +111,7 @@ def list_users(
 @users_router.patch(
     "/{user_id}/role",
     response_model=StudentResponse,
-    summary="Assign a user's RBAC role and campus (super_admin only, with self-demotion guard)",
+    summary="Assign a user's RBAC role and campus (super_admin only, revokes old tokens)",
 )
 def update_user_role(
     user_id: int,
@@ -112,6 +150,10 @@ def update_user_role(
         user.campus_id = campus.id
         user.campus = campus.name
 
+    # Immediately invalidate existing JWTs when role or campus scope changes
+    if user.role != old_role or user.campus_id != old_campus_id:
+        user.token_version = int(user.token_version or 1) + 1
+
     db.add(user)
     record_audit(
         db,
@@ -125,6 +167,7 @@ def update_user_role(
             "new_role": user.role,
             "old_campus_id": old_campus_id,
             "new_campus_id": user.campus_id,
+            "tokens_revoked": True,
         },
     )
     db.commit()
@@ -135,7 +178,7 @@ def update_user_role(
 @users_router.patch(
     "/{user_id}/status",
     response_model=StudentResponse,
-    summary="Suspend or reactivate a user account (super_admin only, with self-suspension guard)",
+    summary="Suspend or reactivate a user account (super_admin only, revokes tokens on suspend)",
 )
 def update_user_status(
     user_id: int,
@@ -161,6 +204,8 @@ def update_user_status(
         )
 
     user.is_active = payload.is_active
+    if not payload.is_active:
+        user.token_version = int(user.token_version or 1) + 1
     db.add(user)
     record_audit(
         db,

@@ -131,8 +131,13 @@ export function AuthPage({ initialMode }: AuthPageProps) {
       if (fullName.trim().length < 2) {
         nextFieldErrors.fullName = 'יש להזין שם מלא תקין (לפחות 2 תווים)';
       }
-      if (password.length < 6) {
-        nextFieldErrors.password = 'הסיסמה חייבת להכיל לפחות 6 תווים';
+      if (
+        password.length < 8 ||
+        !/[A-Za-z\u0590-\u05FF]/.test(password) ||
+        !/\d/.test(password)
+      ) {
+        nextFieldErrors.password =
+          'הסיסמה חייבת להכיל לפחות 8 תווים, כולל אות אחת לפחות וספרה אחת לפחות';
       }
       if (!acceptedTerms) {
         nextFieldErrors.terms = 'יש לאשר את תקנון השימוש ומדיניות הפרטיות';
@@ -186,25 +191,29 @@ export function AuthPage({ initialMode }: AuthPageProps) {
     <div className="grid min-h-screen bg-[#F8F6F3] lg:grid-cols-12">
       {/* Right Side (RTL start): Editorial Unified Form Panel */}
       <div className="flex flex-col justify-between px-5 py-7 sm:px-10 lg:col-span-6 lg:px-14 xl:px-20">
-        <div className="flex items-center justify-between gap-2">
-          <Link to="/">
+        <header className="flex items-center justify-between gap-2">
+          <Link to="/" aria-label="Student Power — חזרה לדף הבית">
             <BrandLogo size="sm" />
           </Link>
           <Link
             to="/"
             className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-bold text-[#525266] transition-colors hover:text-[#0F0F17]"
           >
-            <ArrowRight className="h-4 w-4" />
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
             <span>חזרה לדף הבית</span>
           </Link>
-        </div>
+        </header>
 
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto my-8 w-full max-w-md focus:outline-none"
+        >
         <motion.div
           key={mode}
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.25 }}
-          className="mx-auto my-8 w-full max-w-md"
         >
           {/* Unified Animated layoutId Pill Switcher */}
           <div
@@ -279,7 +288,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
                 ) : showMultiCampusPicker ? (
                   <div>
                     <span className="mb-2 flex items-center gap-1.5 text-sm font-bold text-[#0F0F17]">
-                      <Building2 className="h-4 w-4 text-[#525266]" />
+                      <Building2 className="h-4 w-4 text-[#525266]" aria-hidden="true" />
                       <span>בחירת מוסד לימודים</span>
                     </span>
                     <div className="grid grid-cols-1 gap-2">
@@ -319,7 +328,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
                                 className="flex h-5 w-5 items-center justify-center rounded-full text-white"
                                 style={{ backgroundColor: campus.primary_color }}
                               >
-                                <Check className="h-3.5 w-3.5" strokeWidth={3} />
+                                <Check className="h-3.5 w-3.5" strokeWidth={3} aria-hidden="true" />
                               </span>
                             )}
                           </button>
@@ -334,7 +343,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
                   >
                     <div className="flex items-center gap-2.5">
                       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#13111C] text-[#C8FF00]">
-                        <Building2 className="h-4 w-4" />
+                        <Building2 className="h-4 w-4" aria-hidden="true" />
                       </span>
                       <div>
                         <p className="text-[11px] font-bold text-[#5B2EE6]">
@@ -377,7 +386,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
                     className={`sp-input ${fieldErrors.fullName ? 'border-[#EF4444]' : ''}`}
                   />
                   {fieldErrors.fullName && (
-                    <p id="auth-fullname-err" className="mt-1 text-xs font-semibold text-[#DC2626]">
+                    <p id="auth-fullname-err" role="alert" className="mt-1 text-xs font-semibold text-[#B91C1C]">
                       {fieldErrors.fullName}
                     </p>
                   )}
@@ -411,7 +420,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
                 className={`sp-input text-left ${fieldErrors.email ? 'border-[#EF4444]' : ''}`}
               />
               {fieldErrors.email ? (
-                <p id="auth-email-err" className="mt-1 text-xs font-semibold text-[#DC2626]">
+                <p id="auth-email-err" role="alert" className="mt-1 text-xs font-semibold text-[#B91C1C]">
                   {fieldErrors.email}
                 </p>
               ) : (
@@ -436,9 +445,15 @@ export function AuthPage({ initialMode }: AuthPageProps) {
                   id="auth-password"
                   type={showPassword ? 'text' : 'password'}
                   required
-                  minLength={mode === 'register' ? 6 : 1}
+                  minLength={mode === 'register' ? 8 : 1}
                   aria-invalid={Boolean(fieldErrors.password)}
-                  aria-describedby={fieldErrors.password ? 'auth-password-err' : undefined}
+                  aria-describedby={
+                    fieldErrors.password
+                      ? 'auth-password-err'
+                      : mode === 'register'
+                        ? 'auth-password-hint'
+                        : undefined
+                  }
                   autoComplete={
                     mode === 'login' ? 'current-password' : 'new-password'
                   }
@@ -449,7 +464,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
                       setFieldErrors((prev) => ({ ...prev, password: undefined }));
                     }
                   }}
-                  placeholder={mode === 'register' ? 'לפחות 6 תווים' : '••••••••'}
+                  placeholder={mode === 'register' ? 'לפחות 8 תווים (אות וספרה)' : '••••••••'}
                   className={`sp-input pl-12 ${fieldErrors.password ? 'border-[#EF4444]' : ''}`}
                 />
                 <button
@@ -457,19 +472,26 @@ export function AuthPage({ initialMode }: AuthPageProps) {
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
                   aria-label={showPassword ? 'הסתר סיסמה' : 'הצג סיסמה'}
+                  aria-pressed={showPassword}
                   className="absolute left-1.5 top-1/2 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-xl text-[#525266] transition-colors hover:bg-[#F8F6F3] hover:text-[#0F0F17] cursor-pointer"
                 >
                   {showPassword ? (
-                    <EyeOff className="h-4 w-4" />
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
                   ) : (
-                    <Eye className="h-4 w-4" />
+                    <Eye className="h-4 w-4" aria-hidden="true" />
                   )}
                 </button>
               </div>
-              {fieldErrors.password && (
-                <p id="auth-password-err" className="mt-1 text-xs font-semibold text-[#DC2626]">
+              {fieldErrors.password ? (
+                <p id="auth-password-err" role="alert" className="mt-1 text-xs font-semibold text-[#B91C1C]">
                   {fieldErrors.password}
                 </p>
+              ) : (
+                mode === 'register' && (
+                  <p id="auth-password-hint" className="mt-1 text-xs text-[#525266]">
+                    לפחות 8 תווים הכוללים אות אחת וספרה אחת לפחות.
+                  </p>
+                )
               )}
             </div>
 
@@ -514,7 +536,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
                   </span>
                 </label>
                 {fieldErrors.terms && (
-                  <p id="auth-terms-err" className="mt-1 text-xs font-semibold text-[#DC2626]">
+                  <p id="auth-terms-err" role="alert" className="mt-1 text-xs font-semibold text-[#B91C1C]">
                     {fieldErrors.terms}
                   </p>
                 )}
@@ -524,7 +546,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
             {error && (
               <div
                 role="alert"
-                className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-[#DC2626]"
+                className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-[#B91C1C]"
               >
                 {error}
               </div>
@@ -544,7 +566,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
             >
               {isSubmitting ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                   <span>{mode === 'login' ? 'מתחבר...' : 'יוצר חשבון...'}</span>
                 </>
               ) : (
@@ -555,16 +577,20 @@ export function AuthPage({ initialMode }: AuthPageProps) {
             </button>
           </form>
         </motion.div>
+        </main>
 
-        <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-medium text-[#525266]">
+        <footer className="flex flex-wrap items-center justify-center gap-4 text-xs font-medium text-[#525266]">
           <span>Student Power • המכללה האקדמית תל אביב-יפו</span>
-          <Link to="/terms" className="hover:text-[#6C3DFF] hover:underline">
+          <Link to="/terms" className="hover:text-[#5B2EE6] hover:underline">
             תקנון
           </Link>
-          <Link to="/privacy" className="hover:text-[#6C3DFF] hover:underline">
+          <Link to="/privacy" className="hover:text-[#5B2EE6] hover:underline">
             פרטיות
           </Link>
-        </div>
+          <Link to="/accessibility" className="hover:text-[#5B2EE6] hover:underline">
+            הצהרת נגישות
+          </Link>
+        </footer>
       </div>
 
       {/* Left Side (RTL end): Editorial Deep Indigo-Ink + Diagonal Violet Ribbon Panel */}

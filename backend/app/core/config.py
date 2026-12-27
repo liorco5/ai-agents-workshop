@@ -1,10 +1,13 @@
 from functools import lru_cache
 from dotenv import load_dotenv
-from pydantic import AliasChoices, Field, field_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Load .env into os.environ for local development while letting platform env vars take precedence.
 load_dotenv()
+
+DEV_DEFAULT_SECRET_KEY = "dev-only-student-power-secret-key-change-in-production"
+MIN_PRODUCTION_SECRET_LEN = 32
 
 
 def normalize_database_url(url: str) -> str:
@@ -29,7 +32,11 @@ class Settings(BaseSettings):
     app_version: str = "1.0.0"
     environment: str = Field(
         default="development",
-        validation_alias=AliasChoices("ENVIRONMENT", "environment"),
+        validation_alias=AliasChoices("ENV", "ENVIRONMENT", "environment"),
+    )
+    is_render: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("RENDER", "render"),
     )
 
     # SQLite locally; PostgreSQL via DATABASE_URL on Render
@@ -40,7 +47,7 @@ class Settings(BaseSettings):
 
     # JWT configuration (reads SECRET_KEY in production; dev fallback locally)
     secret_key: str = Field(
-        default="dev-only-student-power-secret-key-change-in-production",
+        default=DEV_DEFAULT_SECRET_KEY,
         validation_alias=AliasChoices("SECRET_KEY", "JWT_SECRET_KEY", "secret_key"),
     )
     jwt_algorithm: str = "HS256"
@@ -85,12 +92,32 @@ class Settings(BaseSettings):
         return normalize_database_url(str(value))
 
     @property
+    def is_production(self) -> bool:
+        return self.environment.strip().lower() == "production" or bool(self.is_render)
+
+    @property
     def allowed_origin_list(self) -> list[str]:
-        return [
+        origins = [
             origin.strip().rstrip("/")
             for origin in self.allowed_origins.split(",")
-            if origin.strip()
+            if origin.strip() and origin.strip() != "*"
         ]
+        return origins or ["http://localhost:5173"]
+
+    @model_validator(mode="after")
+    def _fail_fast_production_secrets(self) -> "Settings":
+        if self.is_production:
+            key = (self.secret_key or "").strip()
+            if (
+                not key
+                or key == DEV_DEFAULT_SECRET_KEY
+                or len(key) < MIN_PRODUCTION_SECRET_LEN
+            ):
+                raise ValueError(
+                    "Production startup refused: SECRET_KEY must be a strong non-default secret "
+                    f"of at least {MIN_PRODUCTION_SECRET_LEN} characters when ENV=production or RENDER=true."
+                )
+        return self
 
 
 @lru_cache

@@ -208,6 +208,14 @@ export const DEFAULT_SITE_CONFIG: SiteConfigResponse = {
         },
       ],
     },
+    accessibility: {
+      coordinator_name: 'רכז/ת הנגישות — Student Power',
+      coordinator_email: 'accessibility@studentpower.co.il',
+      coordinator_phone: '03-680-3300',
+      last_updated: 'דצמבר 2026',
+      statement_notes:
+        'אנו ממשיכים לפעול לשיפור מתמיד של נגישות האתר והשירותים הדיגיטליים עבור כלל הסטודנטים והסטודנטיות במכללה האקדמית תל אביב-יפו.',
+    },
   },
   updated_at: null,
   updated_by_id: null,

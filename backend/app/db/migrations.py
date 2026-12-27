@@ -37,6 +37,7 @@ def ensure_schema_upgrades(db_engine: Engine) -> None:
             ("role", "VARCHAR(32) NOT NULL DEFAULT 'student'", "VARCHAR(32) NOT NULL DEFAULT 'student'"),
             ("campus_id", "INTEGER NULL", "INTEGER NULL"),
             ("is_active", "BOOLEAN NOT NULL DEFAULT TRUE", "BOOLEAN NOT NULL DEFAULT 1"),
+            ("token_version", "INTEGER NOT NULL DEFAULT 1", "INTEGER NOT NULL DEFAULT 1"),
         ],
         "announcements": [
             ("author_id", "INTEGER NULL", "INTEGER NULL"),

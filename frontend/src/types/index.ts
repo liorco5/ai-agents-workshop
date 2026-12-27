@@ -274,6 +274,7 @@ export interface LandingPageConfig {
   primary_cta_label: string;
   secondary_cta_label: string;
   hero_image_url: string;
+  hero_image_alt?: string;
   marquee_items: string[];
   how_it_works_kicker: string;
   how_it_works_title: string;
@@ -302,6 +303,7 @@ export interface AuthPageConfig {
   showcase_title: string;
   showcase_subtitle: string;
   showcase_image_url: string;
+  showcase_image_alt?: string;
 }
 
 export interface PortalPageConfig {
@@ -325,11 +327,20 @@ export interface LegalPagesConfig {
   privacy_sections: LegalSectionConfig[];
 }
 
+export interface AccessibilityPageConfig {
+  coordinator_name: string;
+  coordinator_email: string;
+  coordinator_phone: string;
+  last_updated: string;
+  statement_notes: string;
+}
+
 export interface SitePagesConfig {
   landing: LandingPageConfig;
   auth: AuthPageConfig;
   portal: PortalPageConfig;
   legal: LegalPagesConfig;
+  accessibility: AccessibilityPageConfig;
 }
 
 export interface SiteConfigPayload {

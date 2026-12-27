@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import {
+  AlertTriangle,
   BadgeCheck,
   Building2,
   Calendar,
@@ -22,12 +23,17 @@ import {
   ShoppingBag,
   Store,
   Ticket,
+  Trash2,
   User,
   Users,
   Wallet,
   X,
 } from 'lucide-react';
-import { changeOwnPassword, updateOwnProfile } from '../api/auth';
+import {
+  changeOwnPassword,
+  deleteOwnAccount,
+  updateOwnProfile,
+} from '../api/auth';
 import { resolveMediaUrl } from '../api/client';
 import {
   createDemandCampaign,
@@ -58,6 +64,7 @@ import { CATEGORIES } from '../constants/categories';
 import { useAuth } from '../context/authContextStore';
 import { useSiteConfig } from '../context/siteConfigStore';
 import { useToast } from '../context/toastStore';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import type {
   Announcement,
   Benefit,
@@ -86,7 +93,7 @@ const VALID_SECTIONS = new Set<StudentSection>([
 ]);
 
 export function StudentPortalPage() {
-  const { student, refreshProfile } = useAuth();
+  const { student, refreshProfile, logout } = useAuth();
   const { config } = useSiteConfig();
   const portalCopy = config.pages.portal;
   const toast = useToast();
@@ -118,6 +125,19 @@ export function StudentPortalPage() {
   // Create Demand Modal inside Student Portal
   const [demandModalOpen, setDemandModalOpen] = useState(false);
   const [demandTitle, setDemandTitle] = useState('');
+  // Self-Delete Account Modal (Israeli Privacy Law)
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const demandModalRef = useFocusTrap<HTMLDivElement>(demandModalOpen, () =>
+    setDemandModalOpen(false),
+  );
+  const deleteModalRef = useFocusTrap<HTMLDivElement>(deleteModalOpen, () => {
+    if (!deletingAccount) {
+      setDeleteModalOpen(false);
+      setDeletePassword('');
+    }
+  });
   const [demandCategory, setDemandCategory] = useState<string>(CATEGORIES[0]);
   const [demandBudget, setDemandBudget] = useState('');
   const [demandThreshold, setDemandThreshold] = useState('50');
@@ -346,8 +366,14 @@ export function StudentPortalPage() {
 
   const handleChangePassword = async (e: FormEvent) => {
     e.preventDefault();
-    if (newPassword.length < 6) {
-      toast.error('הסיסמה החדשה חייבת להכיל לפחות 6 תווים');
+    if (
+      newPassword.length < 8 ||
+      !/[A-Za-z\u0590-\u05FF]/.test(newPassword) ||
+      !/\d/.test(newPassword)
+    ) {
+      toast.error(
+        'הסיסמה החדשה חייבת להכיל לפחות 8 תווים, כולל אות אחת וספרה אחת לפחות',
+      );
       return;
     }
     if (newPassword !== confirmNewPassword) {
@@ -356,15 +382,38 @@ export function StudentPortalPage() {
     }
     setChangingPassword(true);
     try {
-      const res = await changeOwnPassword(currentPassword, newPassword);
+      await changeOwnPassword(currentPassword, newPassword);
       setCurrentPassword('');
       setNewPassword('');
       setConfirmNewPassword('');
-      toast.success(res.message);
+      toast.success('הסיסמה עודכנה בהצלחה. מטעמי אבטחה יש להתחבר מחדש.');
+      logout();
+      navigate('/login', { replace: true });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'שגיאה בעדכון הסיסמה');
     } finally {
       setChangingPassword(false);
+    }
+  };
+
+  const handleDeleteOwnAccount = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!deletePassword) {
+      toast.error('יש להזין את הסיסמה הנוכחית לאישור מחיקת החשבון');
+      return;
+    }
+    setDeletingAccount(true);
+    try {
+      await deleteOwnAccount(deletePassword);
+      setDeleteModalOpen(false);
+      setDeletePassword('');
+      toast.success('החשבון שלך נמחק לצמיתות ופרטיך האישיים הוסרו.');
+      logout();
+      navigate('/', { replace: true });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'שגיאה במחיקת החשבון');
+    } finally {
+      setDeletingAccount(false);
     }
   };
 
@@ -783,8 +832,8 @@ export function StudentPortalPage() {
                               {ann.tag}
                             </span>
                             {ann.pinned && (
-                              <span className="inline-flex items-center gap-1 text-xs font-extrabold text-[#FF6B4A]">
-                                <Pin className="h-3.5 w-3.5" />
+                              <span className="inline-flex items-center gap-1 text-xs font-extrabold text-[#C2410C]">
+                                <Pin className="h-3.5 w-3.5" aria-hidden="true" />
                                 הודעה נעוצה
                               </span>
                             )}
@@ -1173,7 +1222,7 @@ export function StudentPortalPage() {
                     </h2>
                   </div>
                   <p className="text-xs text-[#525266]">
-                    הזינו את הסיסמה הנוכחית ואת הסיסמה החדשה (לפחות 6 תווים).
+                    הזינו את הסיסמה הנוכחית ואת הסיסמה החדשה (לפחות 8 תווים, כולל אות אחת וספרה אחת לפחות). לאחר העדכון תנותקו מכל המכשירים ותתבקשו להתחבר מחדש.
                   </p>
                   <form onSubmit={handleChangePassword} className="space-y-3.5">
                     <div>
@@ -1205,7 +1254,7 @@ export function StudentPortalPage() {
                           id="profile-new-password"
                           type="password"
                           required
-                          minLength={6}
+                          minLength={8}
                           autoComplete="new-password"
                           value={newPassword}
                           onChange={(e) => setNewPassword(e.target.value)}
@@ -1223,7 +1272,7 @@ export function StudentPortalPage() {
                           id="profile-confirm-password"
                           type="password"
                           required
-                          minLength={6}
+                          minLength={8}
                           autoComplete="new-password"
                           value={confirmNewPassword}
                           onChange={(e) => setConfirmNewPassword(e.target.value)}
@@ -1238,13 +1287,35 @@ export function StudentPortalPage() {
                       className="sp-btn-secondary inline-flex items-center gap-2 px-5 py-2.5 text-xs cursor-pointer"
                     >
                       {changingPassword ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                       ) : (
-                        <KeyRound className="h-3.5 w-3.5" />
+                        <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
                       )}
                       <span>עדכון סיסמה</span>
                     </button>
                   </form>
+                </div>
+
+                {/* Right to Account Deletion (Israeli Privacy Law Amendment 13) */}
+                <div className="rounded-3xl border border-red-200 bg-red-50/40 p-6 space-y-3">
+                  <div className="flex items-center gap-2 text-[#B91C1C]">
+                    <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />
+                    <h2 className="text-lg font-black">מחיקת החשבון שלי</h2>
+                  </div>
+                  <p className="text-xs leading-relaxed text-[#525266]">
+                    בהתאם לחוק הגנת הפרטיות, באפשרותך למחוק את חשבונך ואת פרטיך
+                    האישיים (שם, אימייל, בקשות ביקוש ושוברי QR) מהמערכת לצמיתות.
+                    פעולה זו בלתי הפיכה.
+                  </p>
+                  <button
+                    id="profile-open-delete-btn"
+                    type="button"
+                    onClick={() => setDeleteModalOpen(true)}
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-red-300 bg-white px-5 py-2 text-xs font-extrabold text-[#B91C1C] transition-colors hover:bg-red-50 cursor-pointer"
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    <span>מחיקת החשבון שלי לצמיתות</span>
+                  </button>
                 </div>
               </section>
             )}
@@ -1257,23 +1328,27 @@ export function StudentPortalPage() {
         <div
           role="dialog"
           aria-modal="true"
+          aria-labelledby="demand-modal-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F0F17]/60 p-4 backdrop-blur-xs"
           onClick={() => setDemandModalOpen(false)}
         >
           <div
-            className="w-full max-w-lg rounded-3xl border border-[#EAE6DF] bg-white p-6 shadow-2xl"
+            ref={demandModalRef}
+            tabIndex={-1}
+            className="w-full max-w-lg rounded-3xl border border-[#EAE6DF] bg-white p-6 shadow-2xl focus:outline-none"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-lg font-black text-[#0F0F17]">
+              <h2 id="demand-modal-title" className="text-lg font-black text-[#0F0F17]">
                 פתיחת בקשת ביקוש חדשה
               </h2>
               <button
                 type="button"
+                aria-label="סגור חלון פתיחת בקשת ביקוש"
                 onClick={() => setDemandModalOpen(false)}
-                className="rounded-xl p-1.5 text-slate-400 hover:bg-[#F8F6F3] cursor-pointer"
+                className="flex h-10 w-10 items-center justify-center rounded-xl text-[#525266] hover:bg-[#F8F6F3] cursor-pointer"
               >
-                <X className="h-4 w-4" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
             <NonBindingNotice compact className="mt-3" />
@@ -1281,6 +1356,7 @@ export function StudentPortalPage() {
               <input
                 required
                 minLength={3}
+                aria-label="שם המוצר או השירות המבוקש"
                 value={demandTitle}
                 onChange={(e) => setDemandTitle(e.target.value)}
                 placeholder="מה המוצר או השירות המבוקש? *"
@@ -1288,6 +1364,7 @@ export function StudentPortalPage() {
               />
               <div className="grid grid-cols-2 gap-3">
                 <select
+                  aria-label="קטגוריה"
                   value={demandCategory}
                   onChange={(e) => setDemandCategory(e.target.value)}
                   className="sp-input text-sm"
@@ -1302,6 +1379,7 @@ export function StudentPortalPage() {
                   type="number"
                   required
                   min={1}
+                  aria-label="תקציב יעד בשקלים"
                   value={demandBudget}
                   onChange={(e) => setDemandBudget(e.target.value)}
                   placeholder="תקציב יעד (₪) *"
@@ -1312,6 +1390,7 @@ export function StudentPortalPage() {
                 type="number"
                 min={5}
                 max={5000}
+                aria-label="יעד סטודנטים מתעניינים"
                 value={demandThreshold}
                 onChange={(e) => setDemandThreshold(e.target.value)}
                 placeholder="יעד סטודנטים מתעניינים (ברירת מחדל 50)"
@@ -1319,6 +1398,7 @@ export function StudentPortalPage() {
               />
               <textarea
                 rows={3}
+                aria-label="העדפות ודגשים"
                 value={demandNotes}
                 onChange={(e) => setDemandNotes(e.target.value)}
                 placeholder="העדפות ודגשים (אופציונלי)"
@@ -1337,8 +1417,102 @@ export function StudentPortalPage() {
                   disabled={creatingDemand}
                   className="sp-btn-primary inline-flex items-center gap-1.5 px-5 py-2 text-xs cursor-pointer"
                 >
-                  {creatingDemand && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {creatingDemand && (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  )}
                   <span>פתח קמפיין ביקוש</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Permanent Account Deletion Modal */}
+      {deleteModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-account-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F0F17]/65 p-4 backdrop-blur-xs"
+          onClick={() => {
+            if (!deletingAccount) {
+              setDeleteModalOpen(false);
+              setDeletePassword('');
+            }
+          }}
+        >
+          <div
+            ref={deleteModalRef}
+            tabIndex={-1}
+            className="w-full max-w-md rounded-3xl border border-red-200 bg-white p-6 shadow-2xl space-y-4 focus:outline-none"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-[#B91C1C]">
+                <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />
+                <h2 id="delete-account-modal-title" className="text-lg font-black">
+                  אישור מחיקת חשבון לצמיתות
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="סגור חלון מחיקת חשבון"
+                disabled={deletingAccount}
+                onClick={() => {
+                  setDeleteModalOpen(false);
+                  setDeletePassword('');
+                }}
+                className="flex h-10 w-10 items-center justify-center rounded-xl text-[#525266] hover:bg-[#F8F6F3] cursor-pointer"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <p className="text-xs leading-relaxed text-[#525266]">
+              פעולה זו תמחק לצמיתות את חשבונך ({student.email}), את בקשות הביקוש
+              ואת כל שוברי ההטבה המשויכים אליו. הזינו את הסיסמה הנוכחית שלכם כדי
+              לאשר.
+            </p>
+            <form onSubmit={handleDeleteOwnAccount} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="delete-account-password"
+                  className="mb-1 block text-xs font-bold text-[#0F0F17]"
+                >
+                  סיסמה נוכחית לאימות
+                </label>
+                <input
+                  id="delete-account-password"
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  value={deletePassword}
+                  onChange={(e) => setDeletePassword(e.target.value)}
+                  className="sp-input"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={deletingAccount}
+                  onClick={() => {
+                    setDeleteModalOpen(false);
+                    setDeletePassword('');
+                  }}
+                  className="sp-btn-secondary px-4 py-2 text-xs cursor-pointer"
+                >
+                  ביטול
+                </button>
+                <button
+                  id="confirm-delete-account-btn"
+                  type="submit"
+                  disabled={deletingAccount || !deletePassword}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#B91C1C] px-5 py-2 text-xs font-extrabold text-white transition-colors hover:bg-[#991B1B] disabled:opacity-50 cursor-pointer"
+                >
+                  {deletingAccount && (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  )}
+                  <span>מחק חשבון לצמיתות</span>
                 </button>
               </div>
             </form>

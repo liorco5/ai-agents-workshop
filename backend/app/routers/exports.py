@@ -17,9 +17,12 @@ UTF8_BOM = "\ufeff"
 
 
 def _csv_safe(value: object) -> str:
-    """Neutralize spreadsheet formula injection while preserving clean Hebrew text."""
+    """Neutralize spreadsheet formula injection (Excel DDE) while preserving clean Hebrew text."""
     text = "" if value is None else str(value)
-    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+    stripped = text.lstrip(" ")
+    if (text and text[0] in ("=", "+", "-", "@", "\t", "\r")) or (
+        stripped and stripped[0] in ("=", "+", "-", "@")
+    ):
         return f"'{text}"
     return text
 
@@ -55,19 +58,18 @@ def export_campaigns_csv(
         ).all()
     }
 
-    # Union managers see campaigns matching their campus name or general/all if not strictly tagged
+    # Strict campus scoping: union managers NEVER export campaigns outside their own campus
     campus_name = (
         current_user.campus_obj.name
         if current_user.campus_obj is not None
         else current_user.campus
     )
-    if current_user.role != UserRole.SUPER_ADMIN.value and campus_name:
-        filtered = [
+    if current_user.role != UserRole.SUPER_ADMIN.value:
+        target_campaigns = [
             c
             for c in campaigns
-            if campus_name in c.location or campus_name in c.title
+            if campus_name and (campus_name in c.location or campus_name in c.title)
         ]
-        target_campaigns = filtered if filtered else campaigns
     else:
         target_campaigns = campaigns
 

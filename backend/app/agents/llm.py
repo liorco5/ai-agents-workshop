@@ -100,14 +100,22 @@ class GeminiLLMProvider:
         if not self.is_configured():
             raise LLMConfigurationError(MISSING_KEY_HEBREW_MESSAGE)
         try:
-            raw_text = await asyncio.to_thread(self._call_sync, system_prompt, user_prompt)
+            raw_text = await asyncio.wait_for(
+                asyncio.to_thread(self._call_sync, system_prompt, user_prompt),
+                timeout=45.0,
+            )
             return _extract_json_object(raw_text)
         except LLMConfigurationError:
             raise
-        except Exception as exc:
-            logger.exception("Gemini LLM call failed for agent=%s", agent_role)
+        except TimeoutError as exc:
+            logger.warning("Gemini LLM call timed out for agent=%s", agent_role)
             raise LLMExecutionError(
-                f"שגיאה בתקשורת מול מודל Gemini ({self.model_name}): {exc}"
+                "הבקשה למודל ה-AI חרגה ממגבלת הזמן המותרת (45 שניות). אנא נסו שוב."
+            ) from exc
+        except Exception as exc:
+            logger.exception("Gemini LLM call failed for agent=%s (%s)", agent_role, type(exc).__name__)
+            raise LLMExecutionError(
+                f"שגיאה בתקשורת מול מודל Gemini ({self.model_name}). אנא בדקו את הגדרות השרת ונסו שוב."
             ) from exc
 
 

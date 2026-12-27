@@ -24,10 +24,14 @@ export function TermsPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-4xl px-4 py-12 sm:px-6 sm:py-16">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto max-w-4xl px-4 py-12 outline-none sm:px-6 sm:py-16"
+      >
         <div className="space-y-4 pb-10">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--sp-dark)] px-3.5 py-1 text-xs font-extrabold text-[var(--sp-accent)]">
-            <FileText className="h-3.5 w-3.5" />
+            <FileText aria-hidden="true" className="h-3.5 w-3.5" />
             <span>{legal.terms_updated_label}</span>
           </span>
           <h1 className="sp-display-section text-[#0F0F17]">
@@ -56,7 +60,7 @@ export function TermsPage() {
                 {sec.highlight && (
                   <div className="rounded-l-2xl border-r-4 border-[var(--sp-primary)] bg-[#EDE7FF]/65 p-4 text-sm font-semibold leading-relaxed text-[#0F0F17]">
                     <span className="inline-flex items-center gap-1.5 font-extrabold text-[var(--sp-primary)]">
-                      <ShieldCheck className="h-4 w-4" />
+                      <ShieldCheck aria-hidden="true" className="h-4 w-4" />
                       הבהרה מחייבת:
                     </span>{' '}
                     {sec.highlight}
@@ -71,12 +75,20 @@ export function TermsPage() {
         </div>
 
         <div className="mt-10 flex flex-wrap items-center justify-between gap-4">
-          <Link
-            to="/privacy"
-            className="inline-flex min-h-[44px] items-center text-sm font-extrabold text-[var(--sp-primary)] hover:underline"
-          >
-            מעבר למדיניות הפרטיות
-          </Link>
+          <div className="flex flex-wrap items-center gap-5">
+            <Link
+              to="/privacy"
+              className="inline-flex min-h-[44px] items-center text-sm font-extrabold text-[var(--sp-primary)] hover:underline"
+            >
+              מעבר למדיניות הפרטיות
+            </Link>
+            <Link
+              to="/accessibility"
+              className="inline-flex min-h-[44px] items-center text-sm font-extrabold text-[var(--sp-primary)] hover:underline"
+            >
+              הצהרת נגישות
+            </Link>
+          </div>
           <Link
             to="/register"
             className="sp-btn-dark inline-flex items-center px-6 py-3 text-sm"

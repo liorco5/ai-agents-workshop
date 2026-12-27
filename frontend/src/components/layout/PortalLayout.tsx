@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { BadgeCheck, LogOut, Menu, X } from 'lucide-react';
 import { useAuth } from '../../context/authContextStore';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { BrandLogo } from '../common/BrandLogo';
 
 export interface SidebarNavItem {
@@ -45,6 +46,9 @@ export function PortalLayout({
   const { student, logout } = useAuth();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const mobileDrawerRef = useFocusTrap<HTMLDivElement>(mobileOpen, () =>
+    setMobileOpen(false),
+  );
   const navLayoutScope = useId();
 
   const isExecutive = sidebarTheme === 'executive';
@@ -279,11 +283,16 @@ export function PortalLayout({
             onClick={() => setMobileOpen(false)}
           >
             <motion.div
+              ref={mobileDrawerRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="תפריט ניווט ראשי"
+              tabIndex={-1}
               initial={{ x: '100%' }}
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
               transition={{ type: 'spring', stiffness: 360, damping: 36 }}
-              className="h-full w-72 max-w-[85vw] shadow-2xl"
+              className="h-full w-72 max-w-[85vw] shadow-2xl outline-none"
               onClick={(e) => e.stopPropagation()}
             >
               {renderSidebar('mobile')}
@@ -301,15 +310,20 @@ export function PortalLayout({
               type="button"
               onClick={() => setMobileOpen(true)}
               aria-label="פתח תפריט צד"
+              aria-expanded={mobileOpen}
               className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#EAE6DF] bg-white text-[#0F0F17] lg:hidden cursor-pointer"
             >
-              <Menu className="h-5 w-5" />
+              <Menu aria-hidden="true" className="h-5 w-5" />
             </button>
             <div className="min-w-0 flex-1">{topBarContent}</div>
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 outline-none sm:px-6 sm:py-8 lg:px-8"
+        >
           {children}
         </main>
       </div>

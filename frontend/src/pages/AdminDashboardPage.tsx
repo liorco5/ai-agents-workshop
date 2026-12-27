@@ -65,6 +65,7 @@ import { VoucherStatusBadge } from '../components/portal/DigitalVoucherModal';
 import { QrCameraScanner } from '../components/portal/QrCameraScanner';
 import { useAuth } from '../context/authContextStore';
 import { useToast } from '../context/toastStore';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import type {
   AdminOverview,
   AuditLogPage,
@@ -146,6 +147,10 @@ export function AdminDashboardPage() {
     useState<VoucherVerifyResponse | null>(null);
   const [passwordResetModal, setPasswordResetModal] =
     useState<PasswordResetResult | null>(null);
+  const tempPasswordModalRef = useFocusTrap<HTMLDivElement>(
+    Boolean(passwordResetModal),
+    () => setPasswordResetModal(null),
+  );
 
   // Confirm Modal (supports typed match & reason)
   const [confirmModal, setConfirmModal] = useState<{
@@ -1828,12 +1833,14 @@ export function AdminDashboardPage() {
           onClick={() => setPasswordResetModal(null)}
         >
           <div
-            className="w-full max-w-md rounded-3xl border border-[#EAE6DF] bg-white p-6 shadow-2xl space-y-4"
+            ref={tempPasswordModalRef}
+            tabIndex={-1}
+            className="w-full max-w-md rounded-3xl border border-[#EAE6DF] bg-white p-6 shadow-2xl space-y-4 focus:outline-none"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <KeyRound className="h-5 w-5 text-[#6C3DFF]" />
+                <KeyRound className="h-5 w-5 text-[#6C3DFF]" aria-hidden="true" />
                 <h2
                   id="temp-password-modal-title"
                   className="text-lg font-black text-[#0F0F17]"
@@ -1843,11 +1850,11 @@ export function AdminDashboardPage() {
               </div>
               <button
                 type="button"
-                aria-label="סגור"
+                aria-label="סגור חלון סיסמה זמנית"
                 onClick={() => setPasswordResetModal(null)}
                 className="flex h-9 w-9 items-center justify-center rounded-xl text-[#525266] hover:bg-[#F8F6F3] cursor-pointer"
               >
-                <X className="h-4 w-4" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -1881,7 +1888,7 @@ export function AdminDashboardPage() {
                 }}
                 className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-extrabold text-[#5B2EE6] shadow-xs hover:bg-[#F8F6F3] cursor-pointer"
               >
-                <Copy className="h-3.5 w-3.5" />
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>העתק</span>
               </button>
             </div>
